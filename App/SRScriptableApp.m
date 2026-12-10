@@ -1,0 +1,217 @@
+#import "SRScriptableApp.h"
+#import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
+
+/// The four- or eight-character Apple event code of a named entry of a scripting dictionary, or nil.
+static NSString *SRDictionaryCode(NSString *text, NSString *kind, NSString *name, NSUInteger length) {
+    if (text.length == 0) return nil;
+    NSRegularExpression *tags = [NSRegularExpression regularExpressionWithPattern:
+        [NSString stringWithFormat:@"<%@\\b[^>]*>", kind] options:NSRegularExpressionCaseInsensitive error:NULL];
+    NSRegularExpression *nameAttribute = [NSRegularExpression regularExpressionWithPattern:
+        [NSString stringWithFormat:@"\\bname=\"%@\"", [NSRegularExpression escapedPatternForString:name]]
+                                                                                    options:NSRegularExpressionCaseInsensitive error:NULL];
+    NSRegularExpression *codeAttribute = [NSRegularExpression regularExpressionWithPattern:@"\\bcode=\"([^\"]*)\"" options:0 error:NULL];
+    for (NSTextCheckingResult *tag in [tags matchesInString:text options:0 range:NSMakeRange(0, text.length)]) {
+        NSString *element = [text substringWithRange:tag.range];
+        if ([nameAttribute firstMatchInString:element options:0 range:NSMakeRange(0, element.length)] == nil) continue;
+        NSTextCheckingResult *code = [codeAttribute firstMatchInString:element options:0 range:NSMakeRange(0, element.length)];
+        if (code == nil) continue;
+        NSString *value = [element substringWithRange:[code rangeAtIndex:1]];
+        // Codes are plain Mac Roman characters; only those of the exact length are used.
+        NSData *bytes = [value dataUsingEncoding:NSMacOSRomanStringEncoding];
+        if (bytes.length == length) return value;
+    }
+    return nil;
+}
+
+static FourCharCode SRFourCC(NSString *code, NSUInteger offset) {
+    NSData *bytes = [code dataUsingEncoding:NSMacOSRomanStringEncoding];
+    if (bytes.length < offset + 4) return 0;
+    const uint8_t *b = (const uint8_t *)bytes.bytes + offset;
+    return (FourCharCode)b[0] << 24 | (FourCharCode)b[1] << 16 | (FourCharCode)b[2] << 8 | b[3];
+}
+
+static NSString *SRScriptingDictionary(NSURL *appURL) {
+    NSBundle *bundle = [NSBundle bundleWithURL:appURL];
+    NSString *name = bundle.infoDictionary[@"OSAScriptingDefinition"];
+    if (![name isKindOfClass:NSString.class] || name.length == 0) return nil;
+    NSURL *url = [bundle URLForResource:name.stringByDeletingPathExtension
+                          withExtension:name.pathExtension.length > 0 ? name.pathExtension : @"sdef"];
+    NSData *data = url != nil ? [NSData dataWithContentsOfURL:url] : nil;
+    return data != nil ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+}
+
+@interface SRScriptableApp ()
+@property (nonatomic, copy, readwrite) NSString *bundleIdentifier;
+@property (nonatomic, readwrite) BOOL hasVolume;
+@property (nonatomic, readwrite) BOOL hasPlayPause;
+@property (nonatomic, readwrite) BOOL hasSkip;
+@property (nonatomic, readwrite, getter=isDenied) BOOL denied;
+@property (nonatomic) BOOL granted;
+@property (nonatomic) NSTimeInterval permissionCheckedAt;
+@property (nonatomic) BOOL asking;
+/// Apple event codes read from the app's own dictionary (no AppleScript source is ever built).
+@property (nonatomic, copy) NSString *volumeCode, *stateCode, *playingCode, *playCode, *pauseCode, *nextCode, *previousCode;
+@end
+
+/// AEDeterminePermissionToAutomateTarget for one app; `ask` NO never shows the macOS question.
+static OSStatus SRAutomationPermission(NSString *bundleIdentifier, BOOL ask) {
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:bundleIdentifier];
+    return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask);
+}
+
+@implementation SRScriptableApp
+
++ (instancetype)appWithDictionary:(NSString *)text bundleIdentifier:(NSString *)bundleIdentifier {
+    SRScriptableApp *app = [[SRScriptableApp alloc] init];
+    app.bundleIdentifier = bundleIdentifier;
+    app.volumeCode = SRDictionaryCode(text, @"property", @"sound volume", 4);
+    app.stateCode = SRDictionaryCode(text, @"property", @"player state", 4);
+    app.playingCode = SRDictionaryCode(text, @"enumerator", @"playing", 4);
+    app.playCode = SRDictionaryCode(text, @"command", @"play", 8);
+    app.pauseCode = SRDictionaryCode(text, @"command", @"pause", 8);
+    app.nextCode = SRDictionaryCode(text, @"command", @"next track", 8);
+    app.previousCode = SRDictionaryCode(text, @"command", @"previous track", 8);
+    app.hasVolume = app.volumeCode != nil;
+    app.hasPlayPause = app.playCode != nil && app.pauseCode != nil && app.stateCode != nil && app.playingCode != nil;
+    app.hasSkip = app.hasPlayPause && app.nextCode != nil && app.previousCode != nil;
+    return (app.hasVolume || app.hasPlayPause) ? app : nil;
+}
+
++ (instancetype)appForBundleIdentifier:(NSString *)bundleIdentifier {
+    if (bundleIdentifier.length == 0) return nil;
+    NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:bundleIdentifier];
+    if (url == nil) return nil;
+    return [self appWithDictionary:SRScriptingDictionary(url) bundleIdentifier:bundleIdentifier];
+}
+
+- (BOOL)isRunning {
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:self.bundleIdentifier].count > 0;
+}
+
+- (BOOL)isPermitted {
+    if (self.denied) return NO;
+    if (self.granted) return YES;
+    // Not granted yet: look again at most every 5 s (the person may answer in System Settings).
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (now - self.permissionCheckedAt < 5.0 || ![self isRunning]) return NO;
+    self.permissionCheckedAt = now;
+    OSStatus status = SRAutomationPermission(self.bundleIdentifier, NO);
+    if (status == noErr) self.granted = YES;
+    else if (status == errAEEventNotPermitted) self.denied = YES;
+    return self.granted;
+}
+
+- (void)askPermissionThen:(void (^)(BOOL))done {
+    if (self.granted || self.denied || self.asking || ![self isRunning]) {
+        if (done) done(self.granted);
+        return;
+    }
+    self.asking = YES;
+    NSString *bundleIdentifier = self.bundleIdentifier;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        OSStatus status = SRAutomationPermission(bundleIdentifier, YES);   // may wait for the person
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.asking = NO;
+            self.permissionCheckedAt = NSProcessInfo.processInfo.systemUptime;
+            if (status == noErr) self.granted = YES;
+            else if (status == errAEEventNotPermitted) self.denied = YES;
+            if (done) done(self.granted);
+        });
+    });
+}
+
+/// Sends one Apple event to the app (by its process, never by a name in script text), 1 s timeout.
+- (NSAppleEventDescriptor *)send:(AEEventClass)eventClass event:(AEEventID)eventID
+                          direct:(NSAppleEventDescriptor *)direct data:(NSAppleEventDescriptor *)data {
+    // Never launch a closed app; never show the macOS question from here (see isPermitted).
+    if (self.denied || ![self isRunning] || !self.permitted) return nil;
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:self.bundleIdentifier];
+    NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:eventClass eventID:eventID
+        targetDescriptor:target returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
+    if (direct != nil) [event setParamDescriptor:direct forKeyword:keyDirectObject];
+    if (data != nil) [event setParamDescriptor:data forKeyword:keyAEData];
+    NSError *error = nil;
+    NSAppleEventDescriptor *reply = [event sendEventWithOptions:NSAppleEventSendWaitForReply | NSAppleEventSendNeverInteract
+                                                        timeout:1.0 error:&error];
+    if (reply == nil) {
+        if (error.code == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
+        return nil;
+    }
+    NSAppleEventDescriptor *failure = [reply paramDescriptorForKeyword:keyErrorNumber];
+    if (failure != nil && failure.int32Value != 0) {
+        if (failure.int32Value == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
+        return nil;
+    }
+    return [reply paramDescriptorForKeyword:keyDirectObject] ?: [NSAppleEventDescriptor nullDescriptor];
+}
+
+/// "property X of application": an object specifier built from the dictionary's four-character code.
+static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code) {
+    NSAppleEventDescriptor *record = [NSAppleEventDescriptor recordDescriptor];
+    [record setDescriptor:[NSAppleEventDescriptor descriptorWithTypeCode:cProperty] forKeyword:keyAEDesiredClass];
+    [record setDescriptor:[NSAppleEventDescriptor nullDescriptor] forKeyword:keyAEContainer];
+    [record setDescriptor:[NSAppleEventDescriptor descriptorWithEnumCode:formPropertyID] forKeyword:keyAEKeyForm];
+    [record setDescriptor:[NSAppleEventDescriptor descriptorWithTypeCode:SRFourCC(code, 0)] forKeyword:keyAEKeyData];
+    return [record coerceToDescriptorType:typeObjectSpecifier];
+}
+
+- (NSAppleEventDescriptor *)command:(NSString *)code {
+    return code == nil ? nil : [self send:SRFourCC(code, 0) event:SRFourCC(code, 4) direct:nil data:nil];
+}
+
+- (BOOL)readVolume:(NSInteger *)volume {
+    if (!self.hasVolume) return NO;
+    NSAppleEventDescriptor *result = [self send:kAECoreSuite event:kAEGetData direct:SRPropertySpecifier(self.volumeCode) data:nil];
+    if (result == nil || result.descriptorType == typeNull) return NO;
+    *volume = MAX(0, MIN(100, (NSInteger)result.int32Value));
+    return YES;
+}
+
+- (BOOL)writeVolume:(NSInteger)volume {
+    if (!self.hasVolume) return NO;
+    NSAppleEventDescriptor *value = [NSAppleEventDescriptor descriptorWithInt32:(int32_t)MAX(0, MIN(100, volume))];
+    return [self send:kAECoreSuite event:kAESetData direct:SRPropertySpecifier(self.volumeCode) data:value] != nil;
+}
+
+- (BOOL)readPlaying:(BOOL *)playing {
+    if (!self.hasPlayPause) return NO;
+    // Compared with the app's own "playing" enumerator code, so every player reads the same way.
+    NSAppleEventDescriptor *result = [self send:kAECoreSuite event:kAEGetData direct:SRPropertySpecifier(self.stateCode) data:nil];
+    if (result == nil || result.descriptorType == typeNull) return NO;
+    *playing = result.enumCodeValue == SRFourCC(self.playingCode, 0);
+    return YES;
+}
+
+- (BOOL)play { return self.hasPlayPause && [self command:self.playCode] != nil; }
+- (BOOL)pause { return self.hasPlayPause && [self command:self.pauseCode] != nil; }
+- (BOOL)nextTrack { return self.hasSkip && [self command:self.nextCode] != nil; }
+- (BOOL)previousTrack { return self.hasSkip && [self command:self.previousCode] != nil; }
+
+@end
+
+BOOL SRScriptableAppSelfTest(NSError **error) {
+    NSString *player = @"<dictionary><suite><command name=\"play\" code=\"tstPPlay\"/><command name=\"pause\" code=\"tstPPaus\"/>"
+        "<command name=\"next track\" code=\"tstPNext\"/><command name=\"previous track\" code=\"tstPPrev\"/>"
+        "<enumeration name=\"state\" code=\"eSta\"><enumerator name=\"playing\" code=\"kPSP\"/></enumeration>"
+        "<class name=\"application\"><property code=\"pVol\" name=\"sound volume\"/><property name=\"player state\" code=\"pPlS\"/></class></suite></dictionary>";
+    NSString *browser = @"<dictionary><suite><class name=\"application\"><property name=\"volume name\" code=\"xVol\"/></class>"
+        "<command name=\"reload\" code=\"tstBRlod\"/></suite></dictionary>";
+    // A dictionary with malformed codes (wrong length) offers nothing.
+    NSString *broken = @"<dictionary><suite><class name=\"application\"><property name=\"sound volume\" code=\"pV\"/></class></suite></dictionary>";
+    SRScriptableApp *a = [SRScriptableApp appWithDictionary:player bundleIdentifier:@"test.player"];
+    BOOL ok = a.hasVolume && a.hasPlayPause && a.hasSkip
+        && [SRScriptableApp appWithDictionary:browser bundleIdentifier:@"test.browser"] == nil
+        && [SRScriptableApp appWithDictionary:nil bundleIdentifier:@"test.none"] == nil
+        && [SRScriptableApp appWithDictionary:broken bundleIdentifier:@"test.broken"] == nil
+        && [a.volumeCode isEqualToString:@"pVol"] && SRFourCC(a.playCode, 4) == 'Play' && SRFourCC(a.playingCode, 0) == 'kPSP';
+    // An app SpotRoute may not talk to yet: commands do nothing and nothing asks macOS from here.
+    __block BOOL answered = NO, grantedAnswer = YES;
+    [a askPermissionThen:^(BOOL granted) { answered = YES; grantedAnswer = granted; }];
+    BOOL playing = NO;
+    ok = ok && !a.isPermitted && ![a play] && ![a readPlaying:&playing] && answered && !grantedAnswer;
+    if (!ok && error != NULL) {
+        *error = [NSError errorWithDomain:@"SpotRoute" code:401 userInfo:@{NSLocalizedDescriptionKey: @"scripting dictionary detection failed"}];
+    }
+    return ok;
+}
