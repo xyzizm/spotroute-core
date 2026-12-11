@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SpotRoute: per-app and per-tab audio routing for Mac</title>
 <meta name="claude:search" content="One-page website for SpotRoute, a macOS app that sends each app and each browser tab to its own speaker or headphones with its own EQ. Visitors read the features, see the app window, compare free and supporter levels, follow first-launch steps and open an FAQ. Dark retro look with an olive LCD palette and pixel lettering, like a late-90s media player.">
-<meta name="description" content="Route each app and browser tab to its own speaker or headphones on macOS, with its own EQ. No virtual audio driver. Open source, macOS 14.2+.">
+<meta name="description" content="Route each app and browser tab to its own speaker or headphones on macOS, with its own EQ. No virtual audio driver. Open-source core, macOS 14.2+.">
 <meta property="og:title" content="SpotRoute: every app, every tab, its own speaker">
-<meta property="og:description" content="Open-source per-app and per-tab audio routing for macOS 14.2+. No virtual audio driver.">
+<meta property="og:description" content="Open-core per-app and per-tab audio routing for macOS 14.2+. No virtual audio driver.">
 <meta property="og:image" content="https://xyzizm.github.io/spotroute-core/assets/og.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://xyzizm.github.io/spotroute-core/">
@@ -146,8 +146,8 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
 <div class="hero">
   <div>
     <h1>Every app.<br>Every tab.<br><span class="hl">Its own speaker.</span></h1>
-    <p class="lead">SpotRoute sends each app on your Mac, and even a single browser tab, to its own speaker or headphones,
-      with its own EQ. No virtual audio driver. <span class="meta">Open source, macOS 14.2+, Apple Silicon and Intel.</span></p>
+    <p class="lead">SpotRoute sends each app on your Mac, or a single browser tab, to its own speaker or headphones,
+      with its own EQ. No virtual audio driver. <span class="meta">Open-source core, macOS 14.2+, Apple Silicon and Intel.</span></p>
     <div class="cta">
       <a class="btn" href="https://github.com/xyzizm/spotroute-core/releases/latest">DOWNLOAD BETA</a>
       <a class="btn ghost" href="https://t.me/spotroute">TELEGRAM</a>
@@ -179,13 +179,13 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
     <div class="card"><h3><span class="dot"></span>Any app, any output</h3>
       <p>Speakers, headphones, Bluetooth, a display, a USB interface. Each app plays where you send it, the rest follows macOS.</p></div>
     <div class="card"><h3><span class="dot"></span>Browser tabs as sources</h3>
-      <p>A lecture tab in your headphones, lo-fi on the display. Each playing tab gets its own row, output, volume and EQ. Chromium browsers, tested in Brave.</p></div>
+      <p>A lecture tab in your headphones, lo-fi on the display. Each playing tab gets its own row, output, volume and EQ. A Pro feature; Chromium browsers, tested in Brave.</p></div>
     <div class="card"><h3><span class="dot"></span>No driver</h3>
       <p>Built on Apple's Core Audio process taps, so nothing is installed into your audio system. Uninstalling means deleting the app.</p></div>
     <div class="card"><h3><span class="dot"></span>Routes come back</h3>
-      <p>Close the lid, reconnect the Bluetooth speaker: the route waits and comes back by itself. If sound goes somewhere you didn't choose, the row says why.</p></div>
+      <p>Close the lid, reconnect the Bluetooth speaker: with Pro, the route waits and comes back by itself. If sound goes somewhere you didn't choose, the row says why.</p></div>
     <div class="card"><h3><span class="dot"></span>EQ and analyzer</h3>
-      <p>A 10-band EQ per app and per tab with presets, and a live 19-band spectrum analyzer.</p></div>
+      <p>A 10-band EQ per app and per tab: presets in Free, your own curve with Pro. A live 19-band spectrum analyzer.</p></div>
     <div class="card"><h3><span class="dot"></span>Runs on Sonoma</h3>
       <p>macOS 14.2 and later: Sonoma, Sequoia, Tahoe. Apple Silicon and Intel, 1.3 MB.</p></div>
   </div>
@@ -204,8 +204,8 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
 
 <section id="support">
   <h2>FREE, AND HOW TO SUPPORT IT</h2>
-  <p>SpotRoute is free software and the free version stays fully usable. If it earns a place in your menu bar,
-    you can support it and get extra features as a thank-you. Every new install starts with 3 days of everything.</p>
+  <p>SpotRoute is free software and the free version stays fully usable. If you use it,
+    you can support it and get extra features as a thank-you. Pro features can be tried for 3 days; a trial day counts only when one of them is in use.</p>
   <div class="scroll"><table>
     <tr><th scope="col"></th><th scope="col">FREE</th><th scope="col">SUPPORTER<br>$3+ IN TOTAL</th><th scope="col">PRO<br>$18+ IN TOTAL</th></tr>
     <tr><td>Apps on their own output</td><td>up to 3</td><td>up to 3</td><td class="y">unlimited</td></tr>
@@ -226,6 +226,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
     <li>Click <b>Open Anyway</b> next to SpotRoute and confirm with your password or Touch ID.</li>
     <li>Click <b>Open Anyway</b> once more. From now on it opens normally.</li>
   </ol>
+  <figure class="bezel" style="margin:20px 0 16px"><img src="assets/open-anyway-en.svg" width="1200" height="720" alt="Illustration of System Settings, Privacy &amp; Security: the Open Anyway button next to the message that SpotRoute was blocked" loading="lazy"></figure>
   <p class="small">On Sonoma you can also Control-click the app in Applications and choose Open. No Terminal, no turning off Gatekeeper.</p>
   <p>Then macOS asks for <b>System Audio Recording</b>. macOS calls it recording because SpotRoute reads each app's sound to send it
     to another output. SpotRoute never saves audio and never sends it anywhere.</p>
@@ -239,8 +240,8 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
 <section>
   <h2>PRIVACY</h2>
   <p>Everything stays on your Mac. No telemetry, no account. SpotRoute goes online only when you press Check payment
-    in the Support window, to read the public blockchain history of the donation address. Report Bug saves a file on your
-    Mac; nothing is sent by itself.</p>
+    in the Support window, to read the public blockchain history of the donation address. The FEEDBACK button saves a report file on your
+    Mac; nothing is sent by itself. This website counts visits with GoatCounter: no cookies, no personal data.</p>
 </section>
 
 <section id="faq" class="faq">
@@ -251,22 +252,22 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
     <details><summary>Does it install a driver or change my audio setup?</summary><div class="a"><p>No. It uses Apple&#x27;s process taps, so no virtual device appears in Sound settings and nothing is added to the system. To uninstall, quit it and move it to the Trash.</p></div></details>
     <details><summary>Why does macOS say &quot;System Audio Recording&quot;? Is it recording me?</summary><div class="a"><p>That is the name of the permission process taps need. SpotRoute takes an app&#x27;s sound and plays it on another output in real time. It never saves audio, never sends it anywhere, and doesn&#x27;t use the microphone.</p></div></details>
     <details><summary>Why does macOS warn me when I open it?</summary><div class="a"><p>SpotRoute isn&#x27;t notarized yet; that needs a paid Apple developer account. Allow it once in System Settings, steps above. Compare the SHA-256 with the release notes, or build it from source.</p></div></details>
-    <details><summary>How do I route a browser tab?</summary><div class="a"><p>Browser tabs are a Pro feature, and they are on during the first 3 days. Add the SpotRoute extension once: in SpotRoute choose Browser extension…, open your browser&#x27;s extensions page (for example chrome://extensions), turn on Developer mode, click Load unpacked and pick the folder SpotRoute shows. Pin the icon, then click it in a playing tab to hand that tab to SpotRoute.</p></div></details>
-    <details><summary>Which browsers work?</summary><div class="a"><p>Chromium-based browsers. It is tested in Brave and uses the standard Chrome extension APIs. Safari and Firefox are planned.</p></div></details>
+    <details><summary>How do I route a browser tab?</summary><div class="a"><p>Browser tabs are a Pro feature; you can try them during the 3-day Pro trial. Add the SpotRoute extension once: in SpotRoute choose Browser extension…, open your browser&#x27;s extensions page (for example chrome://extensions), turn on Developer mode, click Load unpacked and pick the folder SpotRoute shows. Pin the icon, then click it in a playing tab to hand that tab to SpotRoute.</p></div></details>
+    <details><summary>Which browsers work?</summary><div class="a"><p>Chromium-based browsers. It is tested in Brave and uses the standard Chrome extension APIs. Safari and Firefox are not supported yet.</p></div></details>
     <details><summary>Why one click on the extension?</summary><div class="a"><p>Browsers let an extension take a tab&#x27;s sound only after the user clicks it. Pick an output for the tab in SpotRoute, then click the SpotRoute icon in that tab. Click again to give the tab back.</p></div></details>
     <details><summary>What happens after sleep or when my headphones reconnect?</summary><div class="a"><p>SpotRoute recognizes the device when it comes back and rebuilds the route by itself, without a click. It also lets go of an idle Bluetooth output so multipoint headphones can switch to your phone. Automatic Bluetooth restore is part of Pro.</p></div></details>
     <details><summary>What is free, and what do donations add?</summary><div class="a"><p>Free: up to 3 apps on their own outputs, EQ presets, the analyzer, the window and menu bar icon. As a thank-you, $3 or more in total adds per-app volume and volume keys that follow the playing device; $18 or more in total adds browser tabs, Bluetooth auto-restore, your own EQ curve and unlimited apps.</p></div></details>
     <details><summary>How do I donate?</summary><div class="a"><p>In the app: Help → Support SpotRoute… → DONATE. Pick a network and USDT or USDC, send the exact amount shown, then press Check payment. The amount ends in four digits tied to your Mac, which is how SpotRoute finds your payment on the public blockchain without an account.</p></div></details>
-    <details><summary>I sent the wrong amount or network, or I changed my Mac.</summary><div class="a"><p>Write in Telegram, t.me/spotroute, or use WRITE TO US in the Support window. Crypto transfers can&#x27;t be reversed, but we will sort it out.</p></div></details>
-    <details><summary>How is it different from FineTune or SoundSource?</summary><div class="a"><p>FineTune is a great free per-app tool for macOS 15 and later. SoundSource is a polished paid app. SpotRoute&#x27;s focus is browser tabs as separate sources, Sonoma support, keeping Bluetooth routes alive after sleep, and a small, driver-free open core.</p></div></details>
+    <details><summary>I sent the wrong amount or network, or I changed my Mac.</summary><div class="a"><p>Write in Telegram, t.me/spotroute, or use WRITE TO US in the Support window. Crypto transfers can&#x27;t be reversed, but we&#x27;ll try to sort it out.</p></div></details>
+    <details><summary>How is it different from FineTune or SoundSource?</summary><div class="a"><p>FineTune is a free per-app tool for macOS 15 and later. SoundSource is a paid app from Rogue Amoeba. SpotRoute&#x27;s focus is browser tabs as separate sources, Sonoma support, keeping Bluetooth routes alive after sleep, and a small, driver-free open core.</p></div></details>
     <details><summary>Is it open source?</summary><div class="a"><p>The core is GPLv3 on GitHub and builds on its own with ./build-core.sh. The official build adds a closed module with the thank-you features.</p></div></details>
-    <details><summary>Where do I report a bug or suggest an idea?</summary><div class="a"><p>In Telegram, t.me/spotroute, in English or Russian. Report Bug in the app saves a report file; attach it to your message. Reports from Intel Macs, macOS 26, multipoint headphones and USB interfaces help most.</p></div></details>
+    <details><summary>Where do I report a bug or suggest an idea?</summary><div class="a"><p>In Telegram, t.me/spotroute, in English or Russian. The FEEDBACK button in the app saves a report file; attach it to your message. Reports from Intel Macs, macOS 26, multipoint headphones and USB interfaces help most.</p></div></details>
   </div>
 </section>
 
 <section>
   <h2>BUILD IT YOURSELF</h2>
-  <p>Rather not run a binary from the internet? Build the open core with the Xcode command line tools:</p>
+  <p>You can also build the open core yourself with the Xcode command line tools:</p>
   <div class="codebox"><pre><code id="build">git clone https://github.com/xyzizm/spotroute-core
 cd spotroute-core
 ./build-core.sh</code></pre><button class="copy" type="button" data-copy="build">Copy</button></div>
@@ -297,9 +298,7 @@ cd spotroute-core
   }
 }
 </script>
-<!-- GoatCounter (free, no cookies). Turn on after the page has its address and a spotroute.goatcounter.com account exists.
-     Channel links carry ?ref= so each source is counted separately; see CHANNEL-LINKS.md.
-<script data-goatcounter="https://spotroute.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
--->
+<!-- GoatCounter: free, no cookies, no personal data. Channel links carry ?ref=, see CHANNEL-LINKS.md. -->
+<script data-goatcounter="https://spotroute.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
