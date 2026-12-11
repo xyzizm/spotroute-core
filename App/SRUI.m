@@ -193,3 +193,56 @@ void SRHideForInvisibleTest(NSWindow *window) {
     window.alphaValue = 0.0;
     window.ignoresMouseEvents = YES;
 }
+
+#pragma mark Wordmark
+
+/// Pixel grid of the wordmark, from the brand kit (wordmark.svg): 62 x 7 cells, '#' = lit.
+static const char *const SRWordmarkRows[] = {
+    ".#####.#####...####..######.#####...####..##..##.######.######",
+    "##.....##..##.##..##...##...##..##.##..##.##..##...##...##....",
+    "##.....##..##.##..##...##...##..##.##..##.##..##...##...##....",
+    ".####..#####..##..##...##...#####..##..##.##..##...##...#####.",
+    "....##.##.....##..##...##...##.##..##..##.##..##...##...##....",
+    "....##.##.....##..##...##...##..##.##..##.##..##...##...##....",
+    "#####..##......####....##...##..##..####...####....##...######",
+};
+
+@interface SRWordmark : NSView
+@property (nonatomic, strong) NSColor *color;
+@property (nonatomic) CGFloat cell;
+@end
+
+@implementation SRWordmark
+- (BOOL)isFlipped { return YES; }
+- (NSSize)intrinsicContentSize {
+    return NSMakeSize(strlen(SRWordmarkRows[0]) * self.cell, 7 * self.cell);
+}
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    [self.color setFill];
+    // Solid under 24 px cap height (brand book): cells touch, so the small header stays crisp.
+    CGFloat side = self.cell;
+    for (int row = 0; row < 7; row++) {
+        const char *line = SRWordmarkRows[row];
+        for (int col = 0; line[col] != 0; col++) {
+            if (line[col] != '#') continue;
+            NSRectFill([self backingAlignedRect:NSMakeRect(col * self.cell, row * self.cell, side, side)
+                                        options:NSAlignAllEdgesNearest]);
+        }
+    }
+}
+- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }   // static: the window drags through it
+@end
+
+NSView *SRWordmarkView(NSColor *color, CGFloat cell) {
+    SRWordmark *view = [[SRWordmark alloc] initWithFrame:NSZeroRect];
+    view.color = color;
+    view.cell = cell;
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    [view setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [view setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [view setAccessibilityElement:YES];
+    [view setAccessibilityRole:NSAccessibilityImageRole];
+    [view setAccessibilityLabel:@"SpotRoute"];
+    return view;
+}

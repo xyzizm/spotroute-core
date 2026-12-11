@@ -447,6 +447,20 @@ static NSString *SRJournalName(SREngineSource *source) {
         source.appScriptChecked = YES;
         source.appScript = [SRScriptableApp appForBundleIdentifier:source.session.process.bundleIdentifier];
         if (source.appScript != nil) {
+            // Permission is looked up off the main thread; once it is found, the app's own volume takes over.
+            __weak SREngine *weakSelf = self;
+            __weak SREngineSource *weakSource = source;
+            source.appScript.permissionGranted = ^{
+                SREngine *engine = weakSelf;
+                SREngineSource *current = weakSource;
+                if (engine == nil || current == nil) return;
+                BOOL native = [engine usesNativeVolume:current];
+                if (native) [engine readAppVolume:current];
+                [current.session applyControlsWithNativeVolume:native];
+                current.session.router.volume = native ? 1.0f : current.session.outputVolume;
+                [engine reconcile:current showErrors:NO];
+                [engine publishChange];
+            };
             SRLogEvent(@"volume", @"%@ publishes:%@%@%@", SRJournalName(source),
                        source.appScript.hasVolume ? @" volume" : @"", source.appScript.hasPlayPause ? @" play/pause" : @"",
                        source.appScript.hasSkip ? @" next/previous" : @"");

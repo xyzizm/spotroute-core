@@ -18,8 +18,11 @@
         _engine = engine;
         _showWindow = [showWindow copy];
         _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-        NSImage *image = [NSImage imageWithSystemSymbolName:@"hifispeaker.2" accessibilityDescription:@"SpotRoute"];
+        // Brand mark (pixel S with an arrow), 18 pt, a template so macOS tints it for the menu bar.
+        NSImage *image = [NSImage imageNamed:@"StatusIconTemplate"]
+            ?: [NSImage imageWithSystemSymbolName:@"hifispeaker.2" accessibilityDescription:@"SpotRoute"];
         image.template = YES;
+        image.accessibilityDescription = @"SpotRoute";
         _item.button.image = image;
         _item.button.target = self;
         _item.button.action = @selector(open:);

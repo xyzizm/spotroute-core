@@ -30,6 +30,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, getter=isPermitted) BOOL permitted;
 /// Asks macOS (its one-time question may appear) on a background thread; only after a person used
 /// this app's control. `done` runs on the main thread with the answer.
+/// Called on the main thread when a background permission look finds Automation allowed.
+@property (nonatomic, copy, nullable) void (^permissionGranted)(void);
 - (void)askPermissionThen:(nullable void (^)(BOOL granted))done;
 @end
 

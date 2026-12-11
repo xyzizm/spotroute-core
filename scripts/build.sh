@@ -11,7 +11,7 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 EDITION="${SPOTROUTE_EDITION:-full}"
 VERSION="0.15.0"
-BUILD_NUMBER="40"
+BUILD_NUMBER="41"
 if [[ "$EDITION" == "core" ]]; then
   OUT="${SPOTROUTE_OUT:-$ROOT/build/v015-core}"; BUNDLE_ID="${SPOTROUTE_BUNDLE_ID:-ru.spotroute.app.core}"
 else
@@ -100,6 +100,7 @@ PLIST="$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string spotroute" "$PLIST"
 /bin/cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+/bin/cp "$ROOT/Resources/StatusIconTemplate.png" "$ROOT/Resources/StatusIconTemplate@2x.png" "$APP/Contents/Resources/"
 /bin/cp "$ROOT/Resources/Fonts/"* "$APP/Contents/Resources/Fonts/"
 /usr/bin/plutil -lint "$PLIST" >/dev/null
 /bin/rm -rf "$WORK"

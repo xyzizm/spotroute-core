@@ -243,8 +243,7 @@ static const CGFloat SRAnalyzerMinHeight = 48.0;
 }
 
 - (NSView *)buildHeader {
-    NSTextField *title = SRStaticLabel(SRText(@"app.title"), SRAccentColor(), 16.0);
-    [title setAccessibilityRole:NSAccessibilityStaticTextRole];
+    NSView *title = SRWordmarkView(SRForegroundColor(), 2.0);
     self.liveLabel = SRStaticLabel(@"", SRMutedForegroundColor(), SRTextSize);
     [self.liveLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                              forOrientation:NSLayoutConstraintOrientationHorizontal];

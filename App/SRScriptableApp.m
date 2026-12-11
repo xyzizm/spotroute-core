@@ -2,6 +2,8 @@
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 
+#import "EventLog.h"
+
 /// The four- or eight-character Apple event code of a named entry of a scripting dictionary, or nil.
 static NSString *SRDictionaryCode(NSString *text, NSString *kind, NSString *name, NSUInteger length) {
     if (text.length == 0) return nil;
@@ -50,6 +52,16 @@ static NSString *SRScriptingDictionary(NSURL *appURL) {
 @property (nonatomic) BOOL granted;
 @property (nonatomic) NSTimeInterval permissionCheckedAt;
 @property (nonatomic) BOOL asking;
+@property (nonatomic) BOOL checking;
+@property (nonatomic) NSTimeInterval checkStartedAt, probedAt;
+@property (nonatomic) NSInteger lastSendError, loggedProbeError;
+/// After a timeout no event goes out until then: a hung app or a stuck macOS check costs the main
+/// thread one second, once, instead of a second on every timer tick.
+@property (nonatomic) NSTimeInterval quietUntil;
+- (BOOL)isQuiet;
+- (void)noteTimeout;
+- (nullable NSAppleEventDescriptor *)rawSend:(AEEventClass)eventClass event:(AEEventID)eventID
+                                      direct:(nullable NSAppleEventDescriptor *)direct data:(nullable NSAppleEventDescriptor *)data;
 /// Apple event codes read from the app's own dictionary (no AppleScript source is ever built).
 @property (nonatomic, copy) NSString *volumeCode, *stateCode, *playingCode, *playCode, *pauseCode, *nextCode, *previousCode;
 @end
@@ -89,17 +101,52 @@ static OSStatus SRAutomationPermission(NSString *bundleIdentifier, BOOL ask) {
     return [NSRunningApplication runningApplicationsWithBundleIdentifier:self.bundleIdentifier].count > 0;
 }
 
+static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
+
 - (BOOL)isPermitted {
     if (self.denied) return NO;
     if (self.granted) return YES;
     // Not granted yet: look again at most every 5 s (the person may answer in System Settings).
+    // The look runs off the main thread: AEDeterminePermissionToAutomateTarget can wait without end
+    // (a busy target app, a pending macOS question), and on the main thread that froze the whole app.
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now - self.permissionCheckedAt < 5.0 || ![self isRunning]) return NO;
+    // The look can hang for good (seen on macOS 26: tccd never answers). Then ask the app itself, at most
+    // every 5 s: one read with "never interact" either works (allowed), or fails without any question.
+    if (self.checking && now - self.checkStartedAt > 3.0 && now - self.probedAt > 5.0 && [self isRunning]) {
+        self.probedAt = now;
+        NSString *code = self.volumeCode ?: self.stateCode;
+        if (code != nil && [self rawSend:kAECoreSuite event:kAEGetData direct:SRPropertySpecifier(code) data:nil] != nil) {
+            self.granted = YES;
+            SRLogEvent(@"volume", @"Automation for %@: allowed (the app answered)", self.bundleIdentifier);
+            dispatch_async(dispatch_get_main_queue(), ^{ if (self.permissionGranted) self.permissionGranted(); });
+            return YES;
+        }
+        if (self.lastSendError != self.loggedProbeError) {
+            self.loggedProbeError = self.lastSendError;
+            SRLogEvent(@"volume", @"Automation for %@: no answer yet (%ld)", self.bundleIdentifier, (long)self.lastSendError);
+        }
+        return NO;
+    }
+    if (self.checking || now - self.permissionCheckedAt < 5.0 || ![self isRunning]) return NO;
     self.permissionCheckedAt = now;
-    OSStatus status = SRAutomationPermission(self.bundleIdentifier, NO);
-    if (status == noErr) self.granted = YES;
-    else if (status == errAEEventNotPermitted) self.denied = YES;
-    return self.granted;
+    self.checking = YES;
+    self.checkStartedAt = now;
+    NSString *bundleIdentifier = self.bundleIdentifier;
+    __weak SRScriptableApp *weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        OSStatus status = SRAutomationPermission(bundleIdentifier, NO);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SRScriptableApp *app = weakSelf;
+            if (app == nil) return;
+            app.checking = NO;
+            app.permissionCheckedAt = NSProcessInfo.processInfo.systemUptime;
+            if (status == noErr && !app.granted) {
+                app.granted = YES;
+                if (app.permissionGranted) app.permissionGranted();
+            } else if (status == errAEEventNotPermitted) app.denied = YES;
+        });
+    });
+    return NO;
 }
 
 - (void)askPermissionThen:(void (^)(BOOL))done {
@@ -126,6 +173,13 @@ static OSStatus SRAutomationPermission(NSString *bundleIdentifier, BOOL ask) {
                           direct:(NSAppleEventDescriptor *)direct data:(NSAppleEventDescriptor *)data {
     // Never launch a closed app; never show the macOS question from here (see isPermitted).
     if (self.denied || ![self isRunning] || !self.permitted) return nil;
+    return [self rawSend:eventClass event:eventID direct:direct data:data];
+}
+
+/// The send itself, without the permission gate (isPermitted uses it as a probe). Never interacts.
+- (NSAppleEventDescriptor *)rawSend:(AEEventClass)eventClass event:(AEEventID)eventID
+                             direct:(NSAppleEventDescriptor *)direct data:(NSAppleEventDescriptor *)data {
+    if (self.denied || ![self isRunning] || [self isQuiet]) return nil;
     NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:self.bundleIdentifier];
     NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:eventClass eventID:eventID
         targetDescriptor:target returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
@@ -134,12 +188,15 @@ static OSStatus SRAutomationPermission(NSString *bundleIdentifier, BOOL ask) {
     NSError *error = nil;
     NSAppleEventDescriptor *reply = [event sendEventWithOptions:NSAppleEventSendWaitForReply | NSAppleEventSendNeverInteract
                                                         timeout:1.0 error:&error];
+    self.lastSendError = reply == nil ? error.code : 0;
+    if (reply == nil && error.code == errAETimeout) [self noteTimeout];
     if (reply == nil) {
         if (error.code == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
         return nil;
     }
     NSAppleEventDescriptor *failure = [reply paramDescriptorForKeyword:keyErrorNumber];
     if (failure != nil && failure.int32Value != 0) {
+        self.lastSendError = failure.int32Value;
         if (failure.int32Value == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
         return nil;
     }
@@ -183,6 +240,13 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code) {
     return YES;
 }
 
+- (BOOL)isQuiet { return NSProcessInfo.processInfo.systemUptime < self.quietUntil; }
+
+- (void)noteTimeout {
+    if (![self isQuiet]) SRLogEvent(@"volume", @"%@ did not answer in 1 s: no Apple events for 30 s", self.bundleIdentifier);
+    self.quietUntil = NSProcessInfo.processInfo.systemUptime + 30.0;
+}
+
 - (BOOL)play { return self.hasPlayPause && [self command:self.playCode] != nil; }
 - (BOOL)pause { return self.hasPlayPause && [self command:self.pauseCode] != nil; }
 - (BOOL)nextTrack { return self.hasSkip && [self command:self.nextCode] != nil; }
@@ -209,6 +273,10 @@ BOOL SRScriptableAppSelfTest(NSError **error) {
     __block BOOL answered = NO, grantedAnswer = YES;
     [a askPermissionThen:^(BOOL granted) { answered = YES; grantedAnswer = granted; }];
     BOOL playing = NO;
+    // A timed-out app is left alone for 30 s: no event goes out, nothing waits on the main thread.
+    SRScriptableApp *slow = [SRScriptableApp appWithDictionary:player bundleIdentifier:@"test.slow"];
+    [slow noteTimeout];
+    ok = ok && slow.isQuiet && [slow rawSend:kAECoreSuite event:kAEGetData direct:nil data:nil] == nil;
     ok = ok && !a.isPermitted && ![a play] && ![a readPlaying:&playing] && answered && !grantedAnswer;
     if (!ok && error != NULL) {
         *error = [NSError errorWithDomain:@"SpotRoute" code:401 userInfo:@{NSLocalizedDescriptionKey: @"scripting dictionary detection failed"}];

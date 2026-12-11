@@ -29,6 +29,9 @@ FOUNDATION_EXPORT SRHoverButton *SRButton(NSString *title, NSColor *color, id _N
 FOUNDATION_EXPORT void SRSetButtonTitle(SRHoverButton *button, NSString *title, NSColor *color);
 /// Panel with the LCD card colour and the shared corner radius.
 FOUNDATION_EXPORT NSView *SRPanel(NSColor *color);
+/// The SpotRoute pixel wordmark (brand book, solid variant for small sizes): cells drawn in `color`,
+/// static, never lights up. `cell` is the grid step in points (62 x 7 cells).
+FOUNDATION_EXPORT NSView *SRWordmarkView(NSColor *color, CGFloat cell);
 /// Fixed-size spacer or a flexible one (size 0) for horizontal stacks.
 FOUNDATION_EXPORT NSView *SRSpacer(CGFloat width);
 
