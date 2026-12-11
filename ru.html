@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpotRoute: звук каждого приложения и вкладки на свой выход, Mac</title>
+<meta name="claude:search" content="Russian version of a one-page website for SpotRoute, a macOS app that sends each app and each browser tab to its own speaker or headphones with its own EQ. Visitors read the features, see the app window, compare free and supporter levels, follow first-launch steps and open an FAQ. Dark retro look with an olive LCD palette and pixel lettering, like a late-90s media player.">
+<meta name="description" content="SpotRoute выводит звук каждого приложения и вкладки браузера на свои колонки или наушники, со своим эквалайзером. Без виртуального драйвера. Открытый код, macOS 14.2+.">
+<meta property="og:title" content="SpotRoute: каждое приложение и каждая вкладка на свой выход">
+<meta property="og:description" content="Маршрутизация звука по приложениям и вкладкам для macOS 14.2+. Без драйвера, открытый код.">
+<meta property="og:image" content="https://xyzizm.github.io/spotroute-core/assets/og.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://xyzizm.github.io/spotroute-core/ru.html">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="en" href="index.html">
+<link rel="alternate" hreflang="ru" href="ru.html">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="icon" href="assets/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* VOICE: a small indie tool talking plainly, warm and a little nostalgic.
+   IDEA: the page behaves like the app's own LCD panel: segment bars, dim olive glass, amber accents.
+   PICTURE: the real app window in a bezel, beside a live segment analyzer drawn in CSS.
+   COLOUR and TYPE: SpotRoute brand tokens (graphite, olive, phosphor, one amber accent); Press Start 2P titles, JetBrains Mono text.
+   LAYOUT: header, hero (words + window), features, use cases, levels table, first launch, privacy, FAQ, build, footer. */
+@font-face { font-family: "Pixel"; src: url("assets/PressStart2P-Regular.ttf") format("truetype"); font-display: swap; }
+:root {
+  color-scheme: dark;
+  /* brand tokens: graphite, lcd, ghost, olive, phosphor, static, amber */
+  --bg: #161714; --card: #0C0E0B; --row: #11130f; --ghost: #20241B;
+  --lcd: #A0B185; --lcd-dim: #7E836C; --text: #CED4C0; --muted: #9a9f88; --static: #7E836C;
+  --orange: #C98046; --line: #20241B;
+}
+* { box-sizing: border-box; min-width: 0; }
+html { background: var(--bg); scroll-padding-top: 24px; }
+body { margin: 0; color: var(--text); background: var(--bg); overflow-x: clip;
+  font: 16px/1.6 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+a { color: var(--lcd); text-underline-offset: 3px; }
+a:hover { color: var(--orange); }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 max(4vw, 18px); }
+.pixel, h1, h2, .btn, th { font-family: "Pixel", ui-monospace, monospace; font-weight: normal; }
+
+header { padding: 26px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.logo { display: flex; align-items: center; }
+.logo img { height: 32px; width: auto; display: block; }
+nav { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+nav a { color: var(--muted); text-decoration: none; font-size: 14px; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; padding: 56px 0 24px; }
+h1 { color: var(--lcd); font-size: clamp(20px, 3.2vw, 34px); line-height: 1.5; margin: 0 0 22px; text-wrap: balance; }
+.hl { color: var(--orange); }
+.lead { font-size: 17px; margin: 0 0 26px; max-width: 34em; }
+.meta { color: var(--muted); }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.btn { display: inline-flex; align-items: center; min-height: 48px; font-size: 12px; padding: 14px 20px; text-decoration: none;
+  border: 2px solid var(--lcd); color: var(--card); background: var(--lcd); }
+.btn:hover { background: var(--orange); border-color: var(--orange); color: var(--card); }
+.btn.ghost { background: transparent; color: var(--lcd); }
+.btn.ghost:hover { color: var(--orange); background: transparent; }
+.small { font-size: 13px; color: var(--muted); }
+
+.bars { display: flex; gap: 5px; height: 64px; align-items: flex-end; margin: 28px 0 0; max-width: 420px; }
+.bars i { flex: 1; height: 100%; background: repeating-linear-gradient(to top, var(--lcd) 0 4px, transparent 4px 7px);
+  -webkit-mask: linear-gradient(to top, #000 var(--h), transparent var(--h)); mask: linear-gradient(to top, #000 var(--h), transparent var(--h));
+  animation: pulse 1.6s ease-in-out infinite alternate; animation-delay: var(--d); }
+@keyframes pulse { from { --h: 40%; } to { --h: var(--top); } }
+@property --h { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
+@media (prefers-reduced-motion: reduce) { .bars i { animation: none; --h: var(--top); } }
+
+.bezel { background: var(--card); border: 1px solid var(--line); padding: 12px; box-shadow: 0 30px 60px -30px #000; }
+.bezel img, .bezel video { display: block; width: 100%; height: auto; }
+.caption { margin: 10px 0 0; text-align: center; }
+
+section { padding: 48px 0 8px; border-top: 1px solid var(--line); margin-top: 40px; }
+h2 { color: var(--lcd); font-size: 15px; line-height: 1.6; margin: 0 0 24px; }
+h3 { color: var(--text); font-size: 17px; margin: 0 0 6px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.card { background: var(--row); border: 1px solid var(--line); padding: 20px; }
+.card p { margin: 0; color: var(--muted); }
+.dot { display: inline-block; width: 8px; height: 8px; background: var(--lcd); margin-right: 10px; vertical-align: middle; }
+
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { padding: 10px 0; border-bottom: 1px dashed var(--line); }
+ul.plain li span { color: var(--muted); }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 10px; line-height: 1.7; color: var(--lcd); }
+td.y { color: var(--lcd); } td.n { color: var(--lcd-dim); }
+
+ol.steps { padding-left: 22px; } ol.steps li { margin-bottom: 8px; }
+code { background: var(--card); padding: 2px 6px; color: var(--lcd); overflow-wrap: anywhere; }
+pre { background: var(--card); padding: 14px; overflow-x: auto; border: 1px solid var(--line); margin: 0; }
+pre code { padding: 0; }
+.codebox { position: relative; }
+.codebox pre { padding-right: 84px; }
+.copy { position: absolute; top: 8px; right: 8px; min-height: 36px; padding: 6px 12px; background: var(--row); color: var(--lcd);
+  border: 1px solid var(--line); font: 12px ui-monospace, monospace; cursor: pointer; }
+.copy:hover { color: var(--orange); }
+
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; list-style: none; padding: 14px 0; min-height: 44px; display: flex; gap: 12px; color: var(--text); }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::before { content: "+"; color: var(--lcd); width: 1ch; flex: none; }
+.faq details[open] summary::before { content: "\2212"; }
+.faq .a { padding: 0 0 16px calc(1ch + 12px); color: var(--muted); }
+.faq .a p { margin: 0 0 10px; }
+
+footer { margin: 64px 0 0; padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--static); font-size: 13px; }
+footer .mark { width: 28px; height: 28px; display: block; margin-bottom: 14px; }
+footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
+
+@media (max-width: 760px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 36px; }
+  .bars { display: none; }
+  nav { display: none; }
+}
+@media (max-width: 600px) {
+  table { font-size: 13px; } th, td { padding: 8px 6px; } th { font-size: 9px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <a class="logo" href="#top"><img src="assets/logo.svg" alt="SpotRoute" width="181" height="32"></a>
+  <nav aria-label="Разделы">
+    <a href="#demo">Демо</a>
+    <a href="#features">Возможности</a>
+    <a href="#support">Бесплатно и поддержка</a>
+    <a href="#open">Первый запуск</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://github.com/xyzizm/spotroute-core">GitHub</a>
+    <a href="index.html" hreflang="en" lang="en">EN</a>
+  </nav>
+</header>
+
+<main id="top">
+<div class="hero">
+  <div>
+    <h1>Каждое приложение.<br>Каждая вкладка.<br><span class="hl">На свой выход.</span></h1>
+    <p class="lead">SpotRoute выводит звук каждого приложения на Mac и даже отдельной вкладки браузера на свои колонки
+      или наушники, со своим эквалайзером. Без виртуального аудиодрайвера. <span class="meta">Открытый код, macOS 14.2+, Apple Silicon и Intel.</span></p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/xyzizm/spotroute-core/releases/latest">СКАЧАТЬ БЕТУ</a>
+      <a class="btn ghost" href="https://t.me/spotroute">TELEGRAM</a>
+    </div>
+    <p class="small">Бесплатно до 3 приложений. Бета без нотаризации: macOS один раз попросит разрешить запуск. <a href="#open">Как открыть</a></p>
+    <div class="bars" aria-hidden="true">
+      <i style="--top:70%;--d:0s"></i><i style="--top:92%;--d:.2s"></i><i style="--top:85%;--d:.5s"></i><i style="--top:60%;--d:.1s"></i>
+      <i style="--top:78%;--d:.7s"></i><i style="--top:95%;--d:.3s"></i><i style="--top:66%;--d:.9s"></i><i style="--top:52%;--d:.4s"></i>
+      <i style="--top:74%;--d:.6s"></i><i style="--top:40%;--d:.8s"></i><i style="--top:58%;--d:.15s"></i><i style="--top:34%;--d:1s"></i>
+    </div>
+  </div>
+  <figure style="margin:0">
+    <div class="bezel">
+      <img src="assets/window.png" width="800" height="900" alt="Окно SpotRoute: анализатор спектра на тусклом оливковом ЖК-экране, выход macOS и строки браузера с двумя вкладками и приложения для звонков, у каждой свой выход, громкость и эквалайзер">
+    </div>
+    <figcaption class="small caption">Одно окно: сверху анализатор, ниже строка для каждого приложения и каждой играющей вкладки.</figcaption>
+  </figure>
+</div>
+
+<section id="demo" class="demo">
+  <h2>КАК ЭТО РАБОТАЕТ</h2>
+  <div class="bezel"><video src="assets/demo.mp4" poster="assets/demo-poster.jpg" width="1920" height="1080" autoplay muted loop playsinline controls preload="metadata" aria-label="Демо: две вкладки браузера играют на двух выходах, в наушниках и колонке, у каждой свой эквалайзер"></video></div>
+  <p class="small caption">Две вкладки, два выхода: доклад в наушниках, lo-fi на колонке. 10 секунд, без звука.</p>
+</section>
+
+<section id="features">
+  <h2>ВОЗМОЖНОСТИ</h2>
+  <div class="grid">
+    <div class="card"><h3><span class="dot"></span>Любое приложение на любой выход</h3>
+      <p>Колонки, наушники, Bluetooth, монитор, USB-интерфейс. Приложение играет там, куда вы его отправили, остальное идёт за macOS.</p></div>
+    <div class="card"><h3><span class="dot"></span>Вкладки браузера как источники</h3>
+      <p>Лекция в наушниках, lo-fi на мониторе. У каждой играющей вкладки своя строка, выход, громкость и эквалайзер. Браузеры на Chromium, проверено в Brave.</p></div>
+    <div class="card"><h3><span class="dot"></span>Без драйвера</h3>
+      <p>Работает на process taps из Core Audio, поэтому в звуковую систему ничего не ставится. Удалить = перетащить в Корзину.</p></div>
+    <div class="card"><h3><span class="dot"></span>Маршруты возвращаются</h3>
+      <p>Закрыли крышку, переподключили Bluetooth-колонку: маршрут дождётся и вернётся сам. Если звук ушёл не туда, строка объяснит почему.</p></div>
+    <div class="card"><h3><span class="dot"></span>Эквалайзер и анализатор</h3>
+      <p>10-полосный эквалайзер для каждого приложения и вкладки, с пресетами, и живой анализатор спектра на 19 полос.</p></div>
+    <div class="card"><h3><span class="dot"></span>Работает на Sonoma</h3>
+      <p>macOS 14.2 и новее: Sonoma, Sequoia, Tahoe. Apple Silicon и Intel, 1,3 МБ.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>СЦЕНАРИИ</h2>
+  <ul class="plain">
+    <li><b>Звонки в наушниках.</b> <span>Музыка остаётся на колонках.</span></li>
+    <li><b>Стримы с Mac.</b> <span>Вкладка с алертами в выход для стрима, Discord в ушах.</span></li>
+    <li><b>Лекция и lo-fi.</b> <span>Две вкладки, два выхода, две громкости, два эквалайзера.</span></li>
+    <li><b>Несколько колонок и ЦАП.</b> <span>Каждое приложение там, где звучит лучше, и остаётся там после сна.</span></li>
+  </ul>
+  <p class="small">Нарочно минималистично: без автозапуска, глобальных горячих клавиш и сцен. Окно и значок в строке меню.</p>
+</section>
+
+<section id="support">
+  <h2>БЕСПЛАТНО, И КАК ПОДДЕРЖАТЬ</h2>
+  <p>SpotRoute — свободная программа, и бесплатная версия остаётся полностью рабочей. Если он заслужил место в строке меню,
+    его можно поддержать и получить дополнительные функции в благодарность. Первые 3 дня после установки включено всё.</p>
+  <div class="scroll"><table>
+    <tr><th scope="col"></th><th scope="col">FREE</th><th scope="col">SUPPORTER<br>ОТ $3 В СУММЕ</th><th scope="col">PRO<br>ОТ $18 В СУММЕ</th></tr>
+    <tr><td>Приложения на своих выходах</td><td>до 3</td><td>до 3</td><td class="y">без лимита</td></tr>
+    <tr><td>Пресеты эквалайзера, анализатор, окно, строка меню</td><td class="y">yes</td><td class="y">yes</td><td class="y">yes</td></tr>
+    <tr><td>Громкость по приложениям, клавиши громкости следуют за играющим устройством</td><td class="n">no</td><td class="y">yes</td><td class="y">yes</td></tr>
+    <tr><td>Вкладки браузера, автовосстановление Bluetooth, своя кривая эквалайзера</td><td class="n">no</td><td class="n">no</td><td class="y">yes</td></tr>
+  </table></div>
+  <p class="small">В приложении: Help → Support SpotRoute… → DONATE, выберите сеть и USDT или USDC. Без аккаунта и подписки.
+    Условия: <a href="https://github.com/xyzizm/spotroute-core/blob/main/DONATE.md">DONATE.md</a>.</p>
+</section>
+
+<section id="open">
+  <h2>ПЕРВЫЙ ЗАПУСК</h2>
+  <p>SpotRoute пока не нотаризован Apple, поэтому при первом запуске macOS его остановит. Разрешите один раз:</p>
+  <ol class="steps">
+    <li>Перетащите SpotRoute в «Программы» и откройте. В предупреждении нажмите <b>Готово</b>, а не «Переместить в Корзину».</li>
+    <li>Откройте <b>Системные настройки → Конфиденциальность и безопасность</b> и прокрутите до раздела <b>Безопасность</b>.</li>
+    <li>Нажмите <b>Всё равно открыть</b> рядом с SpotRoute и подтвердите паролем или Touch ID.</li>
+    <li>Ещё раз нажмите <b>Всё равно открыть</b>. Дальше он открывается как обычно.</li>
+  </ol>
+  <p class="small">На Sonoma можно проще: Control-клик по приложению в «Программах» → «Открыть». Без Терминала и без отключения Gatekeeper.</p>
+  <p>Затем macOS попросит разрешение <b>«Запись системного звука»</b>. Так оно называется, потому что SpotRoute берёт звук приложения,
+    чтобы вывести его на другой выход. SpotRoute не сохраняет звук и никуда его не отправляет.</p>
+  <h3 id="checksum" style="margin-top:28px">Проверка файла</h3>
+  <p class="small">SHA-256 файла <b>SpotRoute-0.15.0-beta1.dmg</b>. То же значение есть в описании релиза и в закрепе в Telegram.</p>
+  <div class="codebox"><pre><code id="hash">b0df8a6c5205767acf480a3bec1c4a7021b2f56139bef86d3d9a98309e15e17c</code></pre><button class="copy" type="button" data-copy="hash">Копировать</button></div>
+  <p class="small">Выполните в Терминале и сравните. Если не совпадает, не открывайте файл и напишите нам в Telegram.</p>
+  <div class="codebox"><pre><code id="sha">shasum -a 256 ~/Downloads/SpotRoute-0.15.0-beta1.dmg</code></pre><button class="copy" type="button" data-copy="sha">Копировать</button></div>
+</section>
+
+<section>
+  <h2>ПРИВАТНОСТЬ</h2>
+  <p>Всё остаётся на вашем Mac. Ни телеметрии, ни аккаунта. SpotRoute выходит в сеть, только когда вы нажимаете Check payment
+    в окне Support, чтобы прочитать публичную историю адреса для пожертвований в блокчейне. Report Bug сохраняет файл
+    на Mac; сам ничего не отправляет.</p>
+</section>
+
+<section id="faq" class="faq">
+  <h2>FAQ</h2>
+  <div>
+    <details><summary>Что делает SpotRoute?</summary><div class="a"><p>Выводит звук каждого приложения и каждой вкладки браузера на выбранный выход: колонки, наушники, Bluetooth-колонку, монитор или USB-интерфейс. У каждого источника может быть своя громкость и эквалайзер. Всё, что вы не направили, идёт за выходом macOS.</p></div></details>
+    <details><summary>Какие Mac и версии macOS?</summary><div class="a"><p>macOS 14.2 и новее: Sonoma, Sequoia и Tahoe. Apple Silicon и Intel. Нужна 14.2, потому что в ней Apple добавила process taps.</p></div></details>
+    <details><summary>Ставит ли он драйвер или меняет настройки звука?</summary><div class="a"><p>Нет. Он использует process taps Apple, поэтому в настройках звука не появляется виртуальное устройство и в систему ничего не добавляется. Чтобы удалить, закройте его и перетащите в Корзину.</p></div></details>
+    <details><summary>Почему macOS пишет «Запись системного звука»? Меня записывают?</summary><div class="a"><p>Так называется разрешение, без которого process taps не работают. SpotRoute берёт звук приложения и сразу воспроизводит его на другом выходе. Он не сохраняет звук, никуда его не отправляет и не использует микрофон.</p></div></details>
+    <details><summary>Почему macOS предупреждает при запуске?</summary><div class="a"><p>SpotRoute пока не нотаризован: для этого нужен платный аккаунт Apple Developer. Разрешите запуск один раз в Системных настройках, шаги выше. Сверьте SHA-256 с описанием релиза или соберите из исходников.</p></div></details>
+    <details><summary>Как вывести вкладку браузера на свой выход?</summary><div class="a"><p>Вкладки — функция Pro, первые 3 дня она включена. Один раз добавьте расширение SpotRoute: в SpotRoute выберите Browser extension…, откройте страницу расширений браузера (например, chrome://extensions), включите режим разработчика, нажмите «Загрузить распакованное» и выберите папку, которую показывает SpotRoute. Закрепите значок и нажмите его в играющей вкладке, чтобы передать её SpotRoute.</p></div></details>
+    <details><summary>Какие браузеры поддерживаются?</summary><div class="a"><p>Браузеры на Chromium. Проверено в Brave, используются стандартные API расширений Chrome. Safari и Firefox в планах.</p></div></details>
+    <details><summary>Зачем нажимать на расширение?</summary><div class="a"><p>Браузер разрешает расширению взять звук вкладки только после клика пользователя. Выберите выход для вкладки в SpotRoute, потом нажмите значок SpotRoute в этой вкладке. Повторный клик возвращает вкладку браузеру.</p></div></details>
+    <details><summary>Что будет после сна или переподключения наушников?</summary><div class="a"><p>SpotRoute узнаёт вернувшееся устройство и сам пересобирает маршрут, без щелчка. Ещё он отпускает Bluetooth-выход в тишине, чтобы наушники с multipoint могли переключиться на телефон. Автовосстановление Bluetooth входит в Pro.</p></div></details>
+    <details><summary>Что бесплатно и что дают пожертвования?</summary><div class="a"><p>Бесплатно: до 3 приложений на своих выходах, пресеты эквалайзера, анализатор, окно и значок в строке меню. В благодарность от $3 в сумме добавляются громкость по приложениям и клавиши громкости, которые следуют за играющим устройством; от $18 в сумме — вкладки браузера, автовосстановление Bluetooth, своя кривая эквалайзера и приложения без лимита.</p></div></details>
+    <details><summary>Как пожертвовать?</summary><div class="a"><p>В приложении: Help → Support SpotRoute… → DONATE. Выберите сеть и USDT или USDC, отправьте точную показанную сумму и нажмите Check payment. Сумма заканчивается четырьмя цифрами, привязанными к вашему Mac: так SpotRoute находит платёж в публичном блокчейне без аккаунта.</p></div></details>
+    <details><summary>Отправил не ту сумму или не в ту сеть, или сменил Mac.</summary><div class="a"><p>Напишите в Telegram, t.me/spotroute, или нажмите WRITE TO US в окне Support. Криптоперевод нельзя отменить, но мы разберёмся.</p></div></details>
+    <details><summary>Чем он отличается от FineTune или SoundSource?</summary><div class="a"><p>FineTune — отличный бесплатный инструмент для приложений на macOS 15 и новее. SoundSource — продуманное платное приложение. SpotRoute делает упор на вкладки браузера как отдельные источники, поддержку Sonoma, маршруты Bluetooth, которые переживают сон, и маленькое открытое ядро без драйвера.</p></div></details>
+    <details><summary>Открытый ли у него код?</summary><div class="a"><p>Ядро открыто под GPLv3 на GitHub и собирается само по себе через ./build-core.sh. Официальная сборка добавляет закрытый модуль с функциями-благодарностями.</p></div></details>
+    <details><summary>Куда писать о багах и идеях?</summary><div class="a"><p>В Telegram, t.me/spotroute, по-русски или по-английски. Report Bug в приложении сохраняет файл отчёта: приложите его к сообщению. Больше всего помогут отчёты с Intel-маков, macOS 26, наушников с multipoint и USB-интерфейсов.</p></div></details>
+  </div>
+</section>
+
+<section>
+  <h2>СОБРАТЬ САМОМУ</h2>
+  <p>Не хотите запускать бинарник из интернета? Соберите открытое ядро с Xcode Command Line Tools:</p>
+  <div class="codebox"><pre><code id="build">git clone https://github.com/xyzizm/spotroute-core
+cd spotroute-core
+./build-core.sh</code></pre><button class="copy" type="button" data-copy="build">Копировать</button></div>
+</section>
+</main>
+
+<footer>
+  <img class="mark" src="assets/mark.svg" alt="" width="28" height="28">
+  <div class="links">
+    <a href="https://github.com/xyzizm/spotroute-core">GitHub</a>
+    <a href="https://github.com/xyzizm/spotroute-core/releases">Releases</a>
+    <a href="https://t.me/spotroute">Telegram</a>
+    <a href="https://github.com/xyzizm/spotroute-core/blob/main/DONATE.md">Пожертвования</a>
+  </div>
+  <p>Сделано одним человеком, которому это было нужно и который скучает по плеерам конца 90-х. GPLv3. Не связано с Apple и музыкальными сервисами.</p>
+</footer>
+</div>
+
+<script>
+{
+  for (const b of document.querySelectorAll(".copy")) {
+    b.addEventListener("click", async () => {
+      const t = document.getElementById(b.dataset.copy).textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = "Скопировано"; }
+      catch (e) { b.textContent = "Выделите и скопируйте"; }
+      setTimeout(() => { b.textContent = "Копировать"; }, 1800);
+    });
+  }
+}
+</script>
+<!-- GoatCounter (free, no cookies). Turn on after the page has its address and a spotroute.goatcounter.com account exists.
+     Channel links carry ?ref= so each source is counted separately; see CHANNEL-LINKS.md.
+<script data-goatcounter="https://spotroute.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+-->
+</body>
+</html>
