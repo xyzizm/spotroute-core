@@ -9,7 +9,22 @@ speaker, each app at its own volume, with a 10-band EQ and a live spectrum analy
 No virtual audio driver, no third-party libraries: Objective-C, Cocoa, Core Audio process taps and
 AVAudioEngine. macOS 14.2 or later.
 
+<img src="docs/images/demo.gif" alt="Two browser tabs: a conference talk goes to the headphones, lo-fi radio to the speaker, each with its own EQ" width="640">
+
 <img src="docs/images/window.png" alt="The SpotRoute window: analyzer, outputs and apps, each with its own output, volume and EQ" width="450">
+
+## Why SpotRoute
+
+| | SpotRoute 0.15 | SoundSource 6 | FineTune |
+| --- | --- | --- | --- |
+| One browser tab as its own source | yes, Chrome and Brave (Pro) | not listed | not listed |
+| Apps on their own outputs | up to 3 free, more with Supporter/Pro | yes | yes |
+| EQ per app | presets free, own curve with Pro | yes | yes, with AutoEQ |
+| macOS | 14.2 (Sonoma) or later | 15 or later | 15 or later |
+| Price | free; extras as a thank-you for donations | paid | free |
+
+"Not listed" means we found no such feature on that project's own page, not that we tested it.
+Details and sources: [SpotRoute vs SoundSource and FineTune](https://xyzizm.github.io/spotroute-core/soundsource-alternative.html).
 
 ## Download
 
@@ -68,7 +83,7 @@ Recording**.
 ## Help and feedback
 
 Telegram group: https://t.me/spotroute. English first, all languages welcome. In the app,
-**Report Bug** saves a report file and opens the group; nothing is sent by itself.
+**Feedback** saves a report file and opens the group; nothing is sent by itself.
 
 ## Contributing
 
