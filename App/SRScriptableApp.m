@@ -45,18 +45,19 @@ static NSString *SRScriptingDictionary(NSURL *appURL) {
 
 @interface SRScriptableApp ()
 @property (nonatomic, copy, readwrite) NSString *bundleIdentifier;
+@property (nonatomic, strong) NSRunningApplication *targetApp;
 @property (nonatomic, readwrite) BOOL hasVolume;
 @property (nonatomic, readwrite) BOOL hasPlayPause;
 @property (nonatomic, readwrite) BOOL hasSkip;
-@property (nonatomic, readwrite, getter=isDenied) BOOL denied;
-@property (nonatomic) BOOL granted;
+@property (atomic, readwrite, getter=isDenied) BOOL denied;
+@property (atomic) BOOL granted;
+@property (nonatomic, strong) dispatch_queue_t events;
 @property (nonatomic) NSTimeInterval permissionCheckedAt;
 @property (nonatomic) BOOL asking;
 @property (nonatomic) BOOL checking;
 @property (nonatomic) NSTimeInterval checkStartedAt, probedAt;
-@property (nonatomic) NSInteger lastSendError, loggedProbeError;
-/// After a timeout no event goes out until then: a hung app or a stuck macOS check costs the main
-/// thread one second, once, instead of a second on every timer tick.
+@property (nonatomic) NSInteger lastSendError;
+/// Accessed only on the serial event queue.
 @property (nonatomic) NSTimeInterval quietUntil;
 - (BOOL)isQuiet;
 - (void)noteTimeout;
@@ -67,15 +68,29 @@ static NSString *SRScriptingDictionary(NSURL *appURL) {
 @end
 
 /// AEDeterminePermissionToAutomateTarget for one app; `ask` NO never shows the macOS question.
-static OSStatus SRAutomationPermission(NSString *bundleIdentifier, BOOL ask) {
-    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:bundleIdentifier];
+static OSStatus SRAutomationPermission(NSRunningApplication *app, BOOL ask) {
+    if (!app || app.terminated) return procNotFound;
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithProcessIdentifier:app.processIdentifier];
     return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask);
+}
+
+/// Several copies of one app may run (two Spotify copies, a second browser build): talk to the copy whose
+/// sound the row carries (processID), else the copy launched last. Never give up control just because there are two.
+static id SRPickRunningCopy(NSArray *copies, pid_t processID) {
+    NSRunningApplication *latest = nil;   // any object answering terminated, processIdentifier, launchDate
+    for (NSRunningApplication *copy in copies) {
+        if (copy.terminated) continue;
+        if (processID > 0 && copy.processIdentifier == processID) return copy;
+        if (latest == nil || [copy.launchDate ?: NSDate.distantPast compare:latest.launchDate ?: NSDate.distantPast] == NSOrderedDescending) latest = copy;
+    }
+    return latest;
 }
 
 @implementation SRScriptableApp
 
 + (instancetype)appWithDictionary:(NSString *)text bundleIdentifier:(NSString *)bundleIdentifier {
     SRScriptableApp *app = [[SRScriptableApp alloc] init];
+    app.events = dispatch_queue_create("SpotRoute.player", DISPATCH_QUEUE_SERIAL);
     app.bundleIdentifier = bundleIdentifier;
     app.volumeCode = SRDictionaryCode(text, @"property", @"sound volume", 4);
     app.stateCode = SRDictionaryCode(text, @"property", @"player state", 4);
@@ -91,21 +106,33 @@ static OSStatus SRAutomationPermission(NSString *bundleIdentifier, BOOL ask) {
 }
 
 + (instancetype)appForBundleIdentifier:(NSString *)bundleIdentifier {
+    return [self appForBundleIdentifier:bundleIdentifier processID:0];
+}
+
++ (instancetype)appForBundleIdentifier:(NSString *)bundleIdentifier processID:(pid_t)processID {
     if (bundleIdentifier.length == 0) return nil;
-    NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:bundleIdentifier];
-    if (url == nil) return nil;
-    return [self appWithDictionary:SRScriptingDictionary(url) bundleIdentifier:bundleIdentifier];
+    NSRunningApplication *target = SRPickRunningCopy([NSRunningApplication runningApplicationsWithBundleIdentifier:bundleIdentifier], processID);
+    if (!target.bundleURL || target.terminated) return nil;
+    SRScriptableApp *app = [self appWithDictionary:SRScriptingDictionary(target.bundleURL) bundleIdentifier:bundleIdentifier];
+    app.targetApp = target;
+    return app;
+}
+
+- (void)performEvent:(NSInteger (^)(void))work completion:(void (^)(NSInteger))completion {
+    dispatch_async(self.events, ^{
+        NSInteger result = work();
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
+    });
 }
 
 - (BOOL)isRunning {
-    return [NSRunningApplication runningApplicationsWithBundleIdentifier:self.bundleIdentifier].count > 0;
+    return self.targetApp != nil && !self.targetApp.terminated;
 }
 
 static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
 
 - (BOOL)isPermitted {
-    if (self.denied) return NO;
-    if (self.granted) return YES;
+    if (self.granted && !self.denied) return YES;
     // Not granted yet: look again at most every 5 s (the person may answer in System Settings).
     // The look runs off the main thread: AEDeterminePermissionToAutomateTarget can wait without end
     // (a busy target app, a pending macOS question), and on the main thread that froze the whole app.
@@ -115,35 +142,33 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
     if (self.checking && now - self.checkStartedAt > 3.0 && now - self.probedAt > 5.0 && [self isRunning]) {
         self.probedAt = now;
         NSString *code = self.volumeCode ?: self.stateCode;
-        if (code != nil && [self rawSend:kAECoreSuite event:kAEGetData direct:SRPropertySpecifier(code) data:nil] != nil) {
+        if (code) [self performEvent:^NSInteger{
+            return [self rawSend:kAECoreSuite event:kAEGetData direct:SRPropertySpecifier(code) data:nil] != nil;
+        } completion:^(NSInteger allowed) {
+            if (!allowed || self.granted || self.denied) return;
             self.granted = YES;
-            SRLogEvent(@"volume", @"Automation for %@: allowed (the app answered)", self.bundleIdentifier);
-            dispatch_async(dispatch_get_main_queue(), ^{ if (self.permissionGranted) self.permissionGranted(); });
-            return YES;
-        }
-        if (self.lastSendError != self.loggedProbeError) {
-            self.loggedProbeError = self.lastSendError;
-            SRLogEvent(@"volume", @"Automation for %@: no answer yet (%ld)", self.bundleIdentifier, (long)self.lastSendError);
-        }
+            if (self.permissionGranted) self.permissionGranted();
+        }];
         return NO;
     }
-    if (self.checking || now - self.permissionCheckedAt < 5.0 || ![self isRunning]) return NO;
+    if (self.checking || now - self.permissionCheckedAt < (self.denied ? 15.0 : 5.0) || ![self isRunning]) return NO;
     self.permissionCheckedAt = now;
     self.checking = YES;
     self.checkStartedAt = now;
-    NSString *bundleIdentifier = self.bundleIdentifier;
+    NSRunningApplication *target = self.targetApp;
     __weak SRScriptableApp *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        OSStatus status = SRAutomationPermission(bundleIdentifier, NO);
+        OSStatus status = SRAutomationPermission(target, NO);
         dispatch_async(dispatch_get_main_queue(), ^{
             SRScriptableApp *app = weakSelf;
             if (app == nil) return;
             app.checking = NO;
             app.permissionCheckedAt = NSProcessInfo.processInfo.systemUptime;
-            if (status == noErr && !app.granted) {
+            if (status == noErr && (!app.granted || app.denied)) {
+                app.denied = NO;
                 app.granted = YES;
                 if (app.permissionGranted) app.permissionGranted();
-            } else if (status == errAEEventNotPermitted) app.denied = YES;
+            } else if (status == errAEEventNotPermitted && !app.granted && !app.asking) app.denied = YES;
         });
     });
     return NO;
@@ -155,14 +180,15 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
         return;
     }
     self.asking = YES;
-    NSString *bundleIdentifier = self.bundleIdentifier;
+    NSRunningApplication *target = self.targetApp;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        OSStatus status = SRAutomationPermission(bundleIdentifier, YES);   // may wait for the person
+        OSStatus status = SRAutomationPermission(target, YES);
+        SRLogEvent(@"volume", @"Automation request returned %d", (int)status);
         dispatch_async(dispatch_get_main_queue(), ^{
             self.asking = NO;
             self.permissionCheckedAt = NSProcessInfo.processInfo.systemUptime;
-            if (status == noErr) self.granted = YES;
-            else if (status == errAEEventNotPermitted) self.denied = YES;
+            if (status == noErr) { self.denied = NO; self.granted = YES; }
+            else if (status == errAEEventNotPermitted && !self.granted) self.denied = YES;
             if (done) done(self.granted);
         });
     });
@@ -172,7 +198,7 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
 - (NSAppleEventDescriptor *)send:(AEEventClass)eventClass event:(AEEventID)eventID
                           direct:(NSAppleEventDescriptor *)direct data:(NSAppleEventDescriptor *)data {
     // Never launch a closed app; never show the macOS question from here (see isPermitted).
-    if (self.denied || ![self isRunning] || !self.permitted) return nil;
+    if (self.denied || ![self isRunning] || !self.granted) return nil;
     return [self rawSend:eventClass event:eventID direct:direct data:data];
 }
 
@@ -180,7 +206,7 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
 - (NSAppleEventDescriptor *)rawSend:(AEEventClass)eventClass event:(AEEventID)eventID
                              direct:(NSAppleEventDescriptor *)direct data:(NSAppleEventDescriptor *)data {
     if (self.denied || ![self isRunning] || [self isQuiet]) return nil;
-    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:self.bundleIdentifier];
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithProcessIdentifier:self.targetApp.processIdentifier];
     NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:eventClass eventID:eventID
         targetDescriptor:target returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
     if (direct != nil) [event setParamDescriptor:direct forKeyword:keyDirectObject];
@@ -191,13 +217,13 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code);
     self.lastSendError = reply == nil ? error.code : 0;
     if (reply == nil && error.code == errAETimeout) [self noteTimeout];
     if (reply == nil) {
-        if (error.code == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
+        if (self.granted && error.code == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
         return nil;
     }
     NSAppleEventDescriptor *failure = [reply paramDescriptorForKeyword:keyErrorNumber];
     if (failure != nil && failure.int32Value != 0) {
         self.lastSendError = failure.int32Value;
-        if (failure.int32Value == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
+        if (self.granted && failure.int32Value == errAEEventNotPermitted) { self.denied = YES; self.granted = NO; }
         return nil;
     }
     return [reply paramDescriptorForKeyword:keyDirectObject] ?: [NSAppleEventDescriptor nullDescriptor];
@@ -254,6 +280,21 @@ static NSAppleEventDescriptor *SRPropertySpecifier(NSString *code) {
 
 @end
 
+@interface SRFakeRunningCopy : NSObject
+@property (nonatomic) pid_t processIdentifier;
+@property (nonatomic, strong) NSDate *launchDate;
+@property (nonatomic, getter=isTerminated) BOOL terminated;
+@end
+@implementation SRFakeRunningCopy
++ (instancetype)pid:(pid_t)pid launched:(NSTimeInterval)when terminated:(BOOL)terminated {
+    SRFakeRunningCopy *copy = [self new];
+    copy.processIdentifier = pid;
+    copy.launchDate = [NSDate dateWithTimeIntervalSinceReferenceDate:when];
+    copy.terminated = terminated;
+    return copy;
+}
+@end
+
 BOOL SRScriptableAppSelfTest(NSError **error) {
     NSString *player = @"<dictionary><suite><command name=\"play\" code=\"tstPPlay\"/><command name=\"pause\" code=\"tstPPaus\"/>"
         "<command name=\"next track\" code=\"tstPNext\"/><command name=\"previous track\" code=\"tstPPrev\"/>"
@@ -278,6 +319,20 @@ BOOL SRScriptableAppSelfTest(NSError **error) {
     [slow noteTimeout];
     ok = ok && slow.isQuiet && [slow rawSend:kAECoreSuite event:kAEGetData direct:nil data:nil] == nil;
     ok = ok && !a.isPermitted && ![a play] && ![a readPlaying:&playing] && answered && !grantedAnswer;
+    __block NSInteger stage = 0;
+    [a performEvent:^NSInteger{ return NSThread.isMainThread ? -1 : 1; }
+          completion:^(NSInteger result){ stage = NSThread.isMainThread ? result : -1; }];
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:1];
+    while (!stage && limit.timeIntervalSinceNow > 0)
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+    ok = ok && stage == 1;
+    // Two running copies of one player: control stays on, aimed at the copy whose sound the row carries,
+    // else at the copy launched last; a quit copy is never picked.
+    NSArray *copies = @[[SRFakeRunningCopy pid:11 launched:100 terminated:NO], [SRFakeRunningCopy pid:12 launched:300 terminated:NO],
+                        [SRFakeRunningCopy pid:13 launched:900 terminated:YES]];
+    ok = ok && [SRPickRunningCopy(copies, 11) processIdentifier] == 11 && [SRPickRunningCopy(copies, 0) processIdentifier] == 12
+        && [SRPickRunningCopy(copies, 13) processIdentifier] == 12 && [SRPickRunningCopy(copies, 99) processIdentifier] == 12
+        && SRPickRunningCopy(@[], 11) == nil;
     if (!ok && error != NULL) {
         *error = [NSError errorWithDomain:@"SpotRoute" code:401 userInfo:@{NSLocalizedDescriptionKey: @"scripting dictionary detection failed"}];
     }

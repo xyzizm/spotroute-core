@@ -20,6 +20,11 @@
 #import <CoreAudio/CoreAudio.h>
 #import <libproc.h>
 
+static BOOL SRTabPlaying(id<SRTabStream> tab) {
+    if ([tab.playbackState isEqualToString:@"paused"]) return NO;
+    return [tab.playbackState isEqualToString:@"playing"] || (tab.isCaptured && tab.secondsSinceSound < 2);
+}
+
 NSNotificationName const SREngineDidChangeNotification = @"SREngineDidChangeNotification";
 NSNotificationName const SREngineMessageNotification = @"SREngineMessageNotification";
 NSString * const SREngineMessageKey = @"message";
@@ -133,7 +138,10 @@ static BOOL SRGainsActive(NSArray<NSNumber *> *gains) {
 /// Last answer of the app's own player state (apps with player commands).
 @property (nonatomic) BOOL appPlaying;
 @property (nonatomic) NSTimeInterval appStateReadAt;
-@property (nonatomic) BOOL appVolumeWritePending;
+@property (nonatomic) BOOL appVolumeWritePending, volumeReading, stateReading, askingAutomation;
+@property (nonatomic) NSUInteger volumeRevision, playerRevision;
+@property (nonatomic, copy) void (^pendingPlayer)(void);
+@property (nonatomic) NSTimeInterval playerDeadline;
 @property (nonatomic) NSInteger appVolumeRequested;
 @property (nonatomic) NSTimeInterval appVolumeConfirmUntil;
 /// Route self-check state.
@@ -178,6 +186,7 @@ static BOOL SRGainsActive(NSArray<NSNumber *> *gains) {
 @property (nonatomic) BOOL changePending;
 @property (nonatomic, readwrite) BOOL outputFollowsPlayback;
 @property (nonatomic, readwrite) BOOL appVolumeSyncEnabled;
+@property (nonatomic, copy) NSString *previewSuite;
 @property (nonatomic, copy) NSString *followCandidateUID;
 @property (nonatomic) NSTimeInterval followCandidateSince;
 @property (nonatomic, copy) NSString *lastSeenDefaultUID;
@@ -260,11 +269,11 @@ static NSString *SRJournalName(SREngineSource *source) {
 }
 
 + (instancetype)previewEngine {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"ru.spotroute.preview"];
-    for (NSString *key in defaults.dictionaryRepresentation.allKeys) {
-        if ([key hasPrefix:@"SpotRoute."]) [defaults removeObjectForKey:key];
-    }
+    // Concurrent UI and scenario tests must not reset each other's routes.
+    NSString *suite = [@"ru.spotroute.preview." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     SREngine *engine = [[SREngine alloc] initWithDefaults:defaults];
+    engine.previewSuite = suite;
     engine.preview = YES;
     engine.accessGranted = YES;
     engine.outputFollowsPlayback = YES;
@@ -342,6 +351,7 @@ static NSString *SRJournalName(SREngineSource *source) {
     [self.systemSpectrum stop];
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     for (SREngineSource *source in self.sources.allValues) [source.session stop];
+    if (self.previewSuite) [self.defaults removePersistentDomainForName:self.previewSuite];
 }
 
 - (void)grantAccess {
@@ -445,7 +455,8 @@ static NSString *SRJournalName(SREngineSource *source) {
     if (self.preview || source.session.process.stream != nil || source.session.process.parentSourceIdentifier != nil) return nil;
     if (!source.appScriptChecked && source.session.process != nil) {
         source.appScriptChecked = YES;
-        source.appScript = [SRScriptableApp appForBundleIdentifier:source.session.process.bundleIdentifier];
+        source.appScript = [SRScriptableApp appForBundleIdentifier:source.session.process.bundleIdentifier
+                                                            processID:source.session.process.processID];
         if (source.appScript != nil) {
             // Permission is looked up off the main thread; once it is found, the app's own volume takes over.
             __weak SREngine *weakSelf = self;
@@ -453,9 +464,11 @@ static NSString *SRJournalName(SREngineSource *source) {
             source.appScript.permissionGranted = ^{
                 SREngine *engine = weakSelf;
                 SREngineSource *current = weakSource;
-                if (engine == nil || current == nil) return;
+                if (!engine || !current || engine.sources[current.session.process.sourceIdentifier] != current) return;
                 BOOL native = [engine usesNativeVolume:current];
-                if (native) [engine readAppVolume:current];
+                if (native && current.askingAutomation && current.volumeRevision) [engine scheduleAppVolumeWrite:current];
+                else if (native) [engine readAppVolume:current];
+                [engine runPendingPlayer:current];
                 [current.session applyControlsWithNativeVolume:native];
                 current.session.router.volume = native ? 1.0f : current.session.outputVolume;
                 [engine reconcile:current showErrors:NO];
@@ -466,7 +479,7 @@ static NSString *SRJournalName(SREngineSource *source) {
                        source.appScript.hasSkip ? @" next/previous" : @"");
         }
     }
-    return source.appScript.isDenied ? nil : source.appScript;
+    return source.appScript;
 }
 
 - (BOOL)usesNativeVolume:(SREngineSource *)source {
@@ -478,8 +491,23 @@ static NSString *SRJournalName(SREngineSource *source) {
 }
 
 - (void)readAppVolume:(SREngineSource *)source {
-    NSInteger volume = 0;
-    if (![source.appScript readVolume:&volume]) {
+    if (source.volumeReading) return;
+    source.volumeReading = YES;
+    NSUInteger revision = source.volumeRevision;
+    SRScriptableApp *script = source.appScript;
+    [script performEvent:^NSInteger{
+        NSInteger value = 0;
+        return [script readVolume:&value] ? value : -1;
+    } completion:^(NSInteger volume) {
+        source.volumeReading = NO;
+        if (!self.started || source != self.sources[source.session.process.sourceIdentifier] || !self.appVolumeSyncEnabled ||
+            revision != source.volumeRevision || source.appVolumeWritePending) return;
+        [self acceptVolume:volume source:source];
+    }];
+}
+
+- (void)acceptVolume:(NSInteger)volume source:(SREngineSource *)source {
+    if (volume < 0) {
         if (source.appScript.isDenied) {
             SRLogEvent(@"volume", @"Automation refused for %@: SpotRoute attenuates it itself", SRJournalName(source));
             [self postMessage:SRTextF(@"msg.appVolumeDenied", source.session.process.name ?: @"")];
@@ -499,22 +527,56 @@ static NSString *SRJournalName(SREngineSource *source) {
     [self publishChange];
 }
 
+- (void)runPendingPlayer:(SREngineSource *)source {
+    void (^action)(void) = source.pendingPlayer;
+    source.pendingPlayer = nil;
+    if (self.started && action && source.playerDeadline >= NSProcessInfo.processInfo.systemUptime &&
+        self.sources[source.session.process.sourceIdentifier] == source) action();
+}
+
 /// A person used this app's control: the one moment SpotRoute may ask macOS for Automation. Asked off
 /// the main thread; once granted the app's own volume and player take over.
 - (void)askAutomationForSource:(SREngineSource *)source {
     SRScriptableApp *script = [self scriptFor:source];
-    if (script == nil || script.isPermitted || self.preview) return;
+    if (!script || self.preview) return;
+    if (source.askingAutomation) {
+        if (source.pendingPlayer) [self postMessage:SRTextF(@"msg.appVolumeWaiting", source.session.process.name ?: @"")];
+        return;
+    }
+    if (script.isPermitted) { [self runPendingPlayer:source]; return; }
+    if (script.isDenied) {
+        source.pendingPlayer = nil;
+        [self postMessage:SRTextF(@"msg.playerDenied", source.session.process.name ?: @"")];
+        return;
+    }
+    source.askingAutomation = YES;
     __weak SREngine *weakSelf = self;
     __weak SREngineSource *weakSource = source;
+    // macOS may never show its question (a stuck dialog service): say so instead of two silent sliders.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SREngine *engine = weakSelf;
+        SREngineSource *current = weakSource;
+        if (engine == nil || current == nil || current.appScript != script || script.isPermitted || script.isDenied) return;
+        SRLogEvent(@"volume", @"Automation for %@: macOS has not answered in 5 s", SRJournalName(current));
+        [engine postMessage:SRTextF(@"msg.appVolumeWaiting", current.session.process.name ?: @"")];
+    });
     [script askPermissionThen:^(BOOL granted) {
         SREngine *engine = weakSelf;
         SREngineSource *current = weakSource;
         if (engine == nil || current == nil) return;
+        if (current.appScript != script) return;
+        current.askingAutomation = NO;
+        if (!engine.started || engine.sources[current.session.process.sourceIdentifier] != current) return;
+        if (granted) [engine runPendingPlayer:current];
+        else {
+            current.pendingPlayer = nil;
+            [engine postMessage:SRTextF(@"msg.playerDenied", current.session.process.name ?: @"")];
+        }
         SRLogEvent(@"volume", @"Automation for %@: %@", SRJournalName(current), granted ? @"allowed" : @"not allowed");
         BOOL native = [engine usesNativeVolume:current];
         [current.session applyControlsWithNativeVolume:native];
         current.session.router.volume = native ? 1.0f : current.session.outputVolume;
-        if (native) [engine scheduleAppVolumeWrite:current];   // the app takes over the level set so far
+        if (native && current.volumeRevision) [engine scheduleAppVolumeWrite:current];   // the app takes over the level set so far
         [engine reconcile:current showErrors:NO];
         [engine publishChange];
     }];
@@ -529,30 +591,50 @@ static NSString *SRJournalName(SREngineSource *source) {
         }
         // The app's own player state drives its ▶/II; often while the window is open, rarely else.
         SRScriptableApp *script = [self scriptFor:source];
-        if (script.hasPlayPause && now - source.appStateReadAt >= (self.windowVisible ? 0.6 : 3.0)) {
+        if (script.hasPlayPause && !source.stateReading && script.isPermitted &&
+            now - source.appStateReadAt >= (self.windowVisible ? 0.6 : 3.0)) {
             source.appStateReadAt = now;
-            BOOL playing = NO;
-            if ([script readPlaying:&playing] && playing != source.appPlaying) {
-                source.appPlaying = playing;
+            source.stateReading = YES;
+            NSUInteger revision = source.playerRevision;
+            [script performEvent:^NSInteger{
+                BOOL playing = NO;
+                return [script readPlaying:&playing] ? playing : -1;
+            } completion:^(NSInteger state) {
+                source.stateReading = NO;
+                if (state < 0 || revision != source.playerRevision || source.appPlaying == state ||
+                    self.sources[source.session.process.sourceIdentifier] != source) return;
+                source.appPlaying = state;
                 [self publishChange];
-            }
+            }];
         }
     }
 }
 
 - (void)scheduleAppVolumeWrite:(SREngineSource *)source {
+    source.volumeRevision++;
     if (source.appVolumeWritePending) return;
     source.appVolumeWritePending = YES;
     __weak SREngineSource *weakSource = source;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         SREngineSource *current = weakSource;
         if (current == nil) return;
-        current.appVolumeWritePending = NO;
-        NSInteger percentage = lrintf(current.session.volume * 100.0f);
-        if ([current.appScript writeVolume:percentage]) {
-            current.appVolumeRequested = percentage;
-            current.appVolumeConfirmUntil = NSProcessInfo.processInfo.systemUptime + 0.35;
+        if (!self.started || !self.appVolumeSyncEnabled || self.sources[current.session.process.sourceIdentifier] != current) {
+            current.appVolumeWritePending = NO;
+            return;
         }
+        NSInteger percentage = lrintf(current.session.volume * 100.0f);
+        NSUInteger revision = current.volumeRevision;
+        SRScriptableApp *script = current.appScript;
+        [script performEvent:^NSInteger{ return [script writeVolume:percentage]; }
+                  completion:^(NSInteger sent) {
+            current.appVolumeWritePending = NO;
+            if (self.sources[current.session.process.sourceIdentifier] != current || !self.appVolumeSyncEnabled) return;
+            if (revision != current.volumeRevision) { [self scheduleAppVolumeWrite:current]; return; }
+            if (sent) {
+                current.appVolumeRequested = percentage;
+                current.appVolumeConfirmUntil = NSProcessInfo.processInfo.systemUptime + 0.35;
+            } else if (script.isDenied) [self acceptVolume:-1 source:current];
+        }];
     });
 }
 
@@ -822,6 +904,16 @@ static NSString *SRJournalName(SREngineSource *source) {
             source = [self restoredSourceForProcess:process];
             self.sources[process.sourceIdentifier] = source;
         }
+        if (source.appScript && !source.appScript.isRunning) {
+            source.appScript.permissionGranted = nil;
+            source.pendingPlayer = nil;
+            source.askingAutomation = NO;
+            source.appScriptChecked = NO;
+            source.appScript = nil;
+            source.playerRevision++;
+            source.volumeRevision++;
+            source.appPlaying = NO;
+        }
         source.session.process = process;
         if (fresh) {
             [self gateSource:source];
@@ -933,7 +1025,7 @@ static NSString *SRJournalName(SREngineSource *source) {
             route.pending = tab.isPending;
             route.site = tab.site;
             route.mutedInBrowser = tab.isMutedInBrowser;
-            route.playing = [tab.playbackState isEqualToString:@"playing"] || (tab.isCaptured && tab.secondsSinceSound < 2);
+            route.playing = SRTabPlaying(tab);
             route.playbackControl = (tab.actions.count > 0 || ![tab.playbackState isEqualToString:@"none"])
                 ? SRPlaybackControlTab : SRPlaybackControlNone;
             route.canSkip = [tab.actions containsObject:@"nexttrack"] || [tab.actions containsObject:@"previoustrack"];
@@ -943,7 +1035,7 @@ static NSString *SRJournalName(SREngineSource *source) {
             route.playbackControl = route.phase == SRRouteHealthPhaseActive ? SRPlaybackControlApp : SRPlaybackControlNone;
             route.canSkip = YES;
         } else if (script.hasPlayPause) {
-            route.playing = source.appPlaying;
+            route.playing = script.isPermitted ? source.appPlaying : [self isPlaying:source];
             route.playbackControl = SRPlaybackControlApp;
             route.canSkip = script.hasSkip;
         } else {
@@ -1045,6 +1137,7 @@ static NSString *SRJournalName(SREngineSource *source) {
         [self publishChange];
         return;
     }
+    source.volumeRevision++;
     if (self.appVolumeSyncEnabled) [self askAutomationForSource:source];
     source.session.volume = fmaxf(0.0f, fminf(1.0f, volume));
     [self.defaults setFloat:source.session.volume forKey:[self defaultsKey:@"volume" source:sourceID]];
@@ -1314,15 +1407,36 @@ static NSString *SRJournalName(SREngineSource *source) {
 - (void)pauseAfterOutputLoss:(SREngineSource *)source lostName:(NSString *)lost {
     NSString *name = source.session.process.name ?: @"";
     SRScriptableApp *script = [self scriptFor:source];
-    BOOL appPlaying = NO;
-    if (script.hasPlayPause && [script readPlaying:&appPlaying]) {
-        // The app's own pause reaches exactly this app: no key, no check, no permission.
-        if (appPlaying && [script pause]) {
-            source.pausedByOutputLoss = YES;
-            source.appPlaying = NO;
-            SRLogEvent(@"route", @"%@ lost %@: paused through its own command", name, lost);
-            [self postMessage:SRTextF(@"msg.lostPaused", lost, name)];
-        }
+    if (script.hasPlayPause && !script.isPermitted) return;
+    if (script.hasPlayPause) {
+        source.pauseCheckPending = YES;
+        NSUInteger revision = ++source.playerRevision;
+        [script performEvent:^NSInteger{
+            BOOL playing = NO;
+            return [script readPlaying:&playing] && playing;
+        } completion:^(NSInteger playing) {
+            if (!source.pauseCheckPending || !source.handledOutputLoss ||
+                source != self.sources[source.session.process.sourceIdentifier]) return;
+            void (^finish)(NSInteger) = ^(NSInteger paused) {
+                if (source != self.sources[source.session.process.sourceIdentifier]) return;
+                if (paused && revision == source.playerRevision) {
+                    source.appPlaying = NO;
+                    if (!source.handledOutputLoss) {
+                        [self wantResume:source delay:1 window:30];
+                        return;
+                    }
+                    source.pausedByOutputLoss = YES;
+                    [self postMessage:SRTextF(@"msg.lostPaused", lost, name)];
+                }
+                if (!source.handledOutputLoss) return;
+                source.pauseCheckPending = NO;
+                if (!paused) [self postMessage:SRTextF(@"msg.lostPlayOnMac", lost, name)];
+                [self reconcile:source showErrors:NO];
+            };
+            if (playing && revision == source.playerRevision)
+                [script performEvent:^NSInteger{ return [script pause]; } completion:finish];
+            else finish(NO);
+        }];
         return;
     }
     if (![self isPlaying:source]) {
@@ -1376,13 +1490,45 @@ static NSString *SRJournalName(SREngineSource *source) {
     return best.session.process.sourceIdentifier;
 }
 
+/// Zero toggles playback. Positive and negative commands skip one track.
+- (void)playerCommand:(NSInteger)command source:(SREngineSource *)source {
+    SRScriptableApp *script = source.appScript;
+    NSString *sourceID = source.session.process.sourceIdentifier;
+    if (!script.isPermitted) {
+        __weak SREngine *engine = self;
+        __weak SREngineSource *target = source;
+        source.playerDeadline = NSProcessInfo.processInfo.systemUptime + 10;
+        source.pendingPlayer = ^{
+            SREngineSource *current = target;
+            if (current && current.appScript.isPermitted) [engine playerCommand:command source:current];
+        };
+        [self askAutomationForSource:source];
+        return;
+    }
+    source.resumeUntil = 0;
+    NSUInteger revision = ++source.playerRevision;
+    [script performEvent:^NSInteger{
+        if (command) return (command > 0 ? [script nextTrack] : [script previousTrack]) ? 2 : -1;
+        BOOL playing = NO;
+        if (![script readPlaying:&playing]) return -1;
+        return (playing ? [script pause] : [script play]) ? !playing : -1;
+    } completion:^(NSInteger state) {
+        if (self.sources[sourceID] != source || revision != source.playerRevision) return;
+        if (state < 0) [self postMessage:SRTextF(script.isDenied ? @"msg.playerDenied" : @"msg.playerFailed",
+                                                source.session.process.name ?: @"")];
+        else if (state < 2) source.appPlaying = state;
+        source.appStateReadAt = 0;
+        [self publishChange];
+    }];
+}
+
 - (void)togglePlaybackForSource:(NSString *)sourceID {
     SREngineSource *source = [self sourceFor:sourceID];
     if (source == nil) return;
     id<SRTabStream> tab = self.tabsBySource[sourceID];
     if (tab != nil) {
         // The tab's own Media Session (or its media elements): only this tab reacts.
-        BOOL playing = [tab.playbackState isEqualToString:@"playing"];
+        BOOL playing = SRTabPlaying(tab);
         [self.tabsBridge sendPlayback:playing ? @"pause" : @"play" toTab:tab];
         SRLogEvent(@"playback", @"tab %ld %@", (long)tab.tabID, playing ? @"pause" : @"play");
         return;
@@ -1397,19 +1543,17 @@ static NSString *SRJournalName(SREngineSource *source) {
         return;
     }
     SRScriptableApp *script = [self scriptFor:source];
-    if (script.hasPlayPause && !script.isPermitted) [self askAutomationForSource:source];
     if (script.hasPlayPause) {
-        BOOL playing = source.appPlaying;
-        [script readPlaying:&playing];
-        BOOL done = playing ? [script pause] : [script play];
-        SRLogEvent(@"playback", @"%@ %@ through its own commands: %@", name, playing ? @"pause" : @"play", done ? @"ok" : @"no answer");
-        if (done) source.appPlaying = !playing;
-        else if (script.isDenied) [self postMessage:SRTextF(@"msg.appVolumeDenied", name)];
-        source.appStateReadAt = 0;
-        [self publishChange];
+        [self playerCommand:0 source:source];
         return;
     }
     BOOL wasPlaying = [self isPlaying:source];
+    if (![[self playbackOwnerSourceID] isEqualToString:sourceID]) {
+        // The system key would reach another app: never press it, but never stay silent either.
+        SRLogEvent(@"playback", @"Play/Pause for %@ not sent: another app owns playback", name);
+        [self postMessage:SRTextF(@"msg.playbackNotOwner", name)];
+        return;
+    }
     if (!SRSendPlayPauseKey()) {
         [self openAccessibilitySettings];
         [self postMessage:SRText(@"msg.playbackNeedsAccess")];
@@ -1443,10 +1587,10 @@ static NSString *SRJournalName(SREngineSource *source) {
         return;
     }
     SRScriptableApp *script = [self scriptFor:source];
-    if (script.hasSkip && !script.isPermitted) [self askAutomationForSource:source];
-    BOOL done = script.hasSkip ? (forward ? [script nextTrack] : [script previousTrack]) : SRSendTrackKey(forward);
-    SRLogEvent(@"playback", @"%@ %@: %@", SRJournalName(source), forward ? @"next" : @"previous", done ? @"ok" : @"no answer");
-    source.appStateReadAt = 0;
+    if (script.hasSkip) [self playerCommand:forward ? 1 : -1 source:source];
+    else if (script.hasPlayPause) return;   // a player without skip commands: the row shows no skip buttons
+    else if ([[self playbackOwnerSourceID] isEqualToString:sourceID]) SRSendTrackKey(forward);
+    else [self postMessage:SRTextF(@"msg.playbackNotOwner", source.session.process.name ?: @"")];
 }
 
 - (void)wantResume:(SREngineSource *)source delay:(NSTimeInterval)delay window:(NSTimeInterval)window {
@@ -1474,12 +1618,20 @@ static NSString *SRJournalName(SREngineSource *source) {
         source.resumeUntil = 0;
         SRScriptableApp *script = [self scriptFor:source];
         if (script.hasPlayPause) {
-            BOOL playing = NO;
-            if ([script readPlaying:&playing] && !playing && [script play]) {
-                source.appPlaying = YES;
-                SRLogEvent(@"route", @"%@ resumed through its own command", SRJournalName(source));
-                [self postMessage:SRText(@"msg.resumed")];
-            }
+            if (!script.isPermitted) continue;
+            NSUInteger revision = ++source.playerRevision;
+            [script performEvent:^NSInteger{
+                BOOL playing = NO;
+                return [script readPlaying:&playing] && !playing;
+            } completion:^(NSInteger silent) {
+                if (!silent || revision != source.playerRevision || source.handledOutputLoss ||
+                    self.sources[source.session.process.sourceIdentifier] != source) return;
+                [script performEvent:^NSInteger{ return [script play]; } completion:^(NSInteger played) {
+                    if (!played || revision != source.playerRevision) return;
+                    source.appPlaying = YES;
+                    [self postMessage:SRText(@"msg.resumed")];
+                }];
+            }];
         } else {
             [byKey addObject:source];
         }
@@ -2477,6 +2629,25 @@ BOOL SREngineSelfTest(NSError **error) {
     [engine start];
     [engine rebuildSnapshots];
     NSString *failure = nil;
+    SREngineSource *testPlayer = [engine sourceFor:@"app:preview.music"];
+    __block NSInteger commands = 0;
+    testPlayer.playerDeadline = NSProcessInfo.processInfo.systemUptime + 10;
+    testPlayer.pendingPlayer = ^{ commands++; };
+    [engine runPendingPlayer:testPlayer];
+    [engine runPendingPlayer:testPlayer];
+    testPlayer.playerDeadline = 0;
+    testPlayer.pendingPlayer = ^{ commands++; };
+    [engine runPendingPlayer:testPlayer];
+    if (commands != 1) failure = @"player intent replayed or dropped";
+    // An intent survives only for the source it was made for: a relaunched app is a new source.
+    if (failure == nil && testPlayer != nil) {
+        SREngineSource *stale = [[SREngineSource alloc] init];
+        stale.session = testPlayer.session;
+        stale.playerDeadline = NSProcessInfo.processInfo.systemUptime + 10;
+        stale.pendingPlayer = ^{ commands++; };
+        [engine runPendingPlayer:stale];
+        if (commands != 1 || stale.pendingPlayer != nil) failure = @"player intent ran for a replaced source";
+    }
     SRAppRoute *music = [engine routeWithSourceID:@"app:preview.music"];
     NSUInteger apps = 0;
     for (SRAppRoute *route in engine.routes) if (route.parentID == nil) apps += 1;

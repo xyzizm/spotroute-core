@@ -10,10 +10,15 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SRScriptableApp : NSObject
 /// nil when the app publishes neither volume nor player commands.
 + (nullable instancetype)appForBundleIdentifier:(NSString *)bundleIdentifier;
+/// With several running copies: the one with processID if it is among them, else the one launched last.
++ (nullable instancetype)appForBundleIdentifier:(NSString *)bundleIdentifier processID:(pid_t)processID;
 @property (nonatomic, copy, readonly) NSString *bundleIdentifier;
 @property (nonatomic, readonly) BOOL hasVolume;
 @property (nonatomic, readonly) BOOL hasPlayPause;
 @property (nonatomic, readonly) BOOL hasSkip;
+/// Serial per player. Work runs off the UI thread, results arrive on main.
+- (void)performEvent:(NSInteger (^)(void))work completion:(void (^)(NSInteger result))completion;
+- (BOOL)isRunning;
 /// 0...100. NO when the app is not running, timed out or the person said no (see denied).
 - (BOOL)readVolume:(NSInteger *)volume;
 - (BOOL)writeVolume:(NSInteger)volume;
@@ -24,7 +29,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)nextTrack;
 - (BOOL)previousTrack;
 /// The person refused Automation for this app; SpotRoute stops asking.
-@property (nonatomic, readonly, getter=isDenied) BOOL denied;
+@property (atomic, readonly, getter=isDenied) BOOL denied;
 /// macOS already lets SpotRoute talk to this app. Checked without ever showing the macOS question;
 /// commands do nothing until it is YES, so a timer can never freeze the window on that question.
 @property (nonatomic, readonly, getter=isPermitted) BOOL permitted;

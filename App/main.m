@@ -149,7 +149,14 @@ static int SRRunUITest(NSString *snapshotDirectory) {
     if (controllable > 1) { failures++; fprintf(stderr, "FAIL %lu rows offer Play/Pause\n", (unsigned long)controllable); }
     else if (owner != nil && owner.phase == SRRouteHealthPhaseActive) {
         BOOL before = owner.isPlaying;
-        [engine togglePlaybackForSource:owner.sourceID];
+        NSButton *button = [controller rowForSource:owner.sourceID].playbackButton;
+        if (engine.accessGranted) {
+            if (!button || button.hidden || !button.enabled || !button.target ||
+                ![button sendAction:button.action to:button.target]) {
+                failures++;
+                fprintf(stderr, "FAIL mini player button is unavailable or disconnected\n");
+            }
+        } else [engine togglePlaybackForSource:owner.sourceID];
         SRSpin(0.1);
         SRAppRoute *after = [engine routeWithSourceID:owner.sourceID];
         if (after.isPlaying == before && after.playbackControl != SRPlaybackControlNone) {

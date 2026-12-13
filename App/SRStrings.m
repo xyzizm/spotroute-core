@@ -65,6 +65,9 @@ static NSDictionary<NSString *, NSString *> *SRStringTable(void) {
             // Settings menu
             @"menu.outputFollows": @"macOS output follows the playing device",
             @"menu.appVolumeSync": @"One volume with apps that share theirs",
+            @"msg.playerDenied": @"Allow SpotRoute to control %@ in System Settings › Privacy & Security › Automation",
+            @"msg.playerFailed": @"%@ did not respond. Try again in 30 seconds.",
+            @"msg.appVolumeWaiting": @"macOS has not answered whether SpotRoute may control %@: its own volume slider is separate until you allow it (System Settings › Privacy & Security › Automation)",
             @"msg.appVolumeDenied": @"%@ did not allow control: SpotRoute sets its volume itself",
             @"menu.refresh": @"Refresh devices and apps",
             @"menu.audioAccess": @"Audio access…",
@@ -134,7 +137,7 @@ static NSDictionary<NSString *, NSString *> *SRStringTable(void) {
             @"msg.deviceMissing": @"%@: output not found",
             @"msg.theOutput": @"the output",
             @"msg.resumed": @"Playback resumed",
-            @"msg.playbackNotOwner": @"%@ does not own playback in macOS: start it there once",
+            @"msg.playbackNotOwner": @"macOS sends Play/Pause to another app: start %@ in its own window once, then this button works",
             @"row.play": @"▶",
             @"row.pause": @"II",
             @"row.playHelp": @"Play or pause %@",
