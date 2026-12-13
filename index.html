@@ -3,19 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SpotRoute: per-app and per-tab audio routing for Mac</title>
-<meta name="claude:search" content="One-page website for SpotRoute, a macOS app that sends each app and each browser tab to its own speaker or headphones with its own EQ. Visitors read the features, see the app window, compare free and supporter levels, follow first-launch steps and open an FAQ. Dark retro look with an olive LCD palette and pixel lettering, like a late-90s media player.">
-<meta name="description" content="Route each app and browser tab to its own speaker or headphones on macOS, with its own EQ. No virtual audio driver. Open-source core, macOS 14.2+.">
-<meta property="og:title" content="SpotRoute: every app, every tab, its own speaker">
-<meta property="og:description" content="Open-core per-app and per-tab audio routing for macOS 14.2+. No virtual audio driver.">
+<title>SpotRoute for Mac — Per-app audio routing on macOS</title>
+<meta name="description" content="Play music on a Bluetooth speaker and browser audio in headphones. Route up to three apps free on macOS 14.2+. No virtual audio driver.">
+<meta property="og:title" content="SpotRoute for Mac — Per-app audio routing on macOS">
+<meta property="og:description" content="Play music on a Bluetooth speaker and browser audio in headphones. Route up to three apps free on macOS 14.2+. No virtual audio driver.">
 <meta property="og:image" content="https://xyzizm.github.io/spotroute-core/assets/og.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://xyzizm.github.io/spotroute-core/">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="alternate" hreflang="ru" href="ru.html">
-<link rel="alternate" hreflang="en" href="index.html">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="icon" href="assets/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -125,6 +122,11 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
   table { font-size: 13px; } th, td { padding: 8px 6px; } th { font-size: 9px; }
 }
 </style>
+<link rel="canonical" href="https://xyzizm.github.io/spotroute-core/">
+<link rel="alternate" hreflang="en" href="https://xyzizm.github.io/spotroute-core/">
+<link rel="alternate" hreflang="ru" href="https://xyzizm.github.io/spotroute-core/ru.html">
+<link rel="alternate" hreflang="x-default" href="https://xyzizm.github.io/spotroute-core/">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "SpotRoute", "url": "https://xyzizm.github.io/spotroute-core/", "description": "Play music on a Bluetooth speaker and browser audio in headphones. Route up to three apps free on macOS 14.2+. No virtual audio driver.", "inLanguage": "en", "operatingSystem": "macOS 14.2+", "applicationCategory": "MultimediaApplication", "softwareVersion": "0.15.0-beta3", "downloadUrl": "https://github.com/xyzizm/spotroute-core/releases/tag/v0.15.0-beta3", "offers": {"@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD"}, "screenshot": "https://xyzizm.github.io/spotroute-core/assets/window.png"}</script>
 </head>
 <body>
 <div class="wrap">
@@ -146,10 +148,9 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
 <div class="hero">
   <div>
     <h1>Every app.<br>Every tab.<br><span class="hl">Its own speaker.</span></h1>
-    <p class="lead">SpotRoute sends each app on your Mac, or a single browser tab, to its own speaker or headphones,
-      with its own EQ. No virtual audio driver. <span class="meta">Open-source core, macOS 14.2+, Apple Silicon and Intel.</span></p>
+    <p class="lead">Play music on a Bluetooth speaker and browser audio in headphones. Route up to three apps free on macOS 14.2+. No virtual audio driver. <span class="meta">Open-source core, macOS 14.2+, Apple Silicon and Intel. Single Chromium tabs are a Pro feature.</span></p>
     <div class="cta">
-      <a class="btn" href="https://github.com/xyzizm/spotroute-core/releases/latest">DOWNLOAD BETA</a>
+      <a class="btn" href="https://github.com/xyzizm/spotroute-core/releases/tag/v0.15.0-beta3">DOWNLOAD BETA 3</a>
       <a class="btn ghost" href="https://t.me/spotroute">TELEGRAM</a>
     </div>
     <p class="small">Free for up to 3 apps. Beta, not notarized yet: macOS asks you to allow it once. <a href="#open">How to open it</a></p>
@@ -173,6 +174,7 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
   <p class="small caption">Two tabs, two outputs: the conference talk in headphones, lo-fi on the speaker. 10 seconds, no sound.</p>
 </section>
 
+<section><h2>MAC AUDIO GUIDES</h2><div class="grid"><a class="card" href="mac-audio-outputs.html">How to send Mac apps to different audio outputs</a><a class="card" href="chrome-tab-audio.html">How to play Chrome tabs through different speakers on Mac</a><a class="card" href="soundsource-alternative.html">SpotRoute vs SoundSource and FineTune for Mac</a></div></section>
 <section id="features">
   <h2>WHAT IT DOES</h2>
   <div class="grid">
@@ -231,10 +233,10 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
   <p>Then macOS asks for <b>System Audio Recording</b>. macOS calls it recording because SpotRoute reads each app's sound to send it
     to another output. SpotRoute never saves audio and never sends it anywhere.</p>
   <h3 id="checksum" style="margin-top:28px">Check the download</h3>
-  <p class="small">SHA-256 of <b>SpotRoute-0.15.0-beta1.dmg</b>. The same value is in the release notes and in the pinned post in Telegram.</p>
-  <div class="codebox"><pre><code id="hash">b0df8a6c5205767acf480a3bec1c4a7021b2f56139bef86d3d9a98309e15e17c</code></pre><button class="copy" type="button" data-copy="hash">Copy</button></div>
+  <p class="small">SHA-256 of <b>SpotRoute-0.15.0-beta3.dmg</b>. The same value is in the release notes.</p>
+  <div class="codebox"><pre><code id="hash">2eddb3ed82efab367cfced93d688c645f2c18271dc843c7fc51b031e23f9a80a</code></pre><button class="copy" type="button" data-copy="hash">Copy</button></div>
   <p class="small">Run this in Terminal and compare. If it doesn't match, don't open the file and tell us in Telegram.</p>
-  <div class="codebox"><pre><code id="sha">shasum -a 256 ~/Downloads/SpotRoute-0.15.0-beta1.dmg</code></pre><button class="copy" type="button" data-copy="sha">Copy</button></div>
+  <div class="codebox"><pre><code id="sha">shasum -a 256 ~/Downloads/SpotRoute-0.15.0-beta3.dmg</code></pre><button class="copy" type="button" data-copy="sha">Copy</button></div>
 </section>
 
 <section>
@@ -259,9 +261,9 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
     <details><summary>What is free, and what do donations add?</summary><div class="a"><p>Free: up to 3 apps on their own outputs, EQ presets, the analyzer, the window and menu bar icon. As a thank-you, $3 or more in total adds per-app volume and volume keys that follow the playing device; $18 or more in total adds browser tabs, Bluetooth auto-restore, your own EQ curve and unlimited apps.</p></div></details>
     <details><summary>How do I donate?</summary><div class="a"><p>In the app: Help → Support SpotRoute… → DONATE. Pick a network and USDT or USDC, send the exact amount shown, then press Check payment. The amount ends in four digits tied to your Mac, which is how SpotRoute finds your payment on the public blockchain without an account.</p></div></details>
     <details><summary>I sent the wrong amount or network, or I changed my Mac.</summary><div class="a"><p>Write in Telegram, t.me/spotroute, or use WRITE TO US in the Support window. Crypto transfers can&#x27;t be reversed, but we&#x27;ll try to sort it out.</p></div></details>
-    <details><summary>How is it different from FineTune or SoundSource?</summary><div class="a"><p>FineTune is a free per-app tool for macOS 15 and later. SoundSource is a paid app from Rogue Amoeba. SpotRoute&#x27;s focus is browser tabs as separate sources, Sonoma support, keeping Bluetooth routes alive after sleep, and a small, driver-free open core.</p></div></details>
-    <details><summary>Is it open source?</summary><div class="a"><p>The core is GPLv3 on GitHub and builds on its own with ./build-core.sh. The official build adds a closed module with the thank-you features.</p></div></details>
-    <details><summary>Where do I report a bug or suggest an idea?</summary><div class="a"><p>In Telegram, t.me/spotroute, in English or Russian. The FEEDBACK button in the app saves a report file; attach it to your message. Reports from Intel Macs, macOS 26, multipoint headphones and USB interfaces help most.</p></div></details>
+    <details><summary>How is it different from FineTune or SoundSource?</summary><div class="a"><p>FineTune is free and open source (GPLv3); SoundSource is a paid app from Rogue Amoeba. The current versions of both need macOS 15 or later. Both send apps to different outputs and add an EQ; SoundSource also hosts Audio Unit plug-ins, FineTune adds AutoEQ headphone profiles and volume boost. SpotRoute runs on macOS 14.2 Sonoma and can send a single Chromium tab to its own output (Pro). <a href="soundsource-alternative.html">Side-by-side facts</a>.</p></div></details>
+    <details><summary>Is it open source?</summary><div class="a"><p>The open-source core is GPLv3 on GitHub and builds on its own with ./build-core.sh. The official build adds a closed module with the thank-you features.</p></div></details>
+    <details><summary>Where do I send feedback?</summary><div class="a"><p>In Telegram, t.me/spotroute, in English or Russian. The FEEDBACK button in the app saves a report file; attach it to your message. Reports from Intel Macs, macOS 26, multipoint headphones and USB interfaces help most.</p></div></details>
   </div>
 </section>
 

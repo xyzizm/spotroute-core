@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как вывести звук двух приложений Mac на разные устройства</title>
+<meta name="description" content="В SpotRoute Free на macOS 14.2 и новее можно вывести музыку на Bluetooth-колонку, а браузер в наушники. Проверка займёт пять минут.">
+<meta property="og:title" content="Как вывести звук двух приложений Mac на разные устройства">
+<meta property="og:description" content="В SpotRoute Free на macOS 14.2 и новее можно вывести музыку на Bluetooth-колонку, а браузер в наушники. Проверка займёт пять минут.">
+<meta property="og:image" content="https://xyzizm.github.io/spotroute-core/assets/og.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://xyzizm.github.io/spotroute-core/mac-audio-outputs-ru.html">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="icon" href="assets/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* VOICE: a small indie tool talking plainly, warm and a little nostalgic.
+   IDEA: the page behaves like the app's own LCD panel: segment bars, dim olive glass, amber accents.
+   PICTURE: the real app window in a bezel, beside a live segment analyzer drawn in CSS.
+   COLOUR and TYPE: SpotRoute brand tokens (graphite, olive, phosphor, one amber accent); Press Start 2P titles, JetBrains Mono text.
+   LAYOUT: header, hero (words + window), features, use cases, levels table, first launch, privacy, FAQ, build, footer. */
+@font-face { font-family: "Pixel"; src: url("assets/PressStart2P-Regular.ttf") format("truetype"); font-display: swap; }
+:root {
+  color-scheme: dark;
+  /* brand tokens: graphite, lcd, ghost, olive, phosphor, static, amber */
+  --bg: #161714; --card: #0C0E0B; --row: #11130f; --ghost: #20241B;
+  --lcd: #A0B185; --lcd-dim: #7E836C; --text: #CED4C0; --muted: #9a9f88; --static: #7E836C;
+  --orange: #C98046; --line: #20241B;
+}
+* { box-sizing: border-box; min-width: 0; }
+html { background: var(--bg); scroll-padding-top: 24px; }
+body { margin: 0; color: var(--text); background: var(--bg); overflow-x: clip;
+  font: 16px/1.6 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+a { color: var(--lcd); text-underline-offset: 3px; }
+a:hover { color: var(--orange); }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 max(4vw, 18px); }
+.pixel, h1, h2, .btn, th { font-family: "Pixel", ui-monospace, monospace; font-weight: normal; }
+
+header { padding: 26px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.logo { display: flex; align-items: center; }
+.logo img { height: 32px; width: auto; display: block; }
+nav { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+nav a { color: var(--muted); text-decoration: none; font-size: 14px; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; padding: 56px 0 24px; }
+h1 { color: var(--lcd); font-size: clamp(20px, 3.2vw, 34px); line-height: 1.5; margin: 0 0 22px; text-wrap: balance; }
+.hl { color: var(--orange); }
+.lead { font-size: 17px; margin: 0 0 26px; max-width: 34em; }
+.meta { color: var(--muted); }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.btn { display: inline-flex; align-items: center; min-height: 48px; font-size: 12px; padding: 14px 20px; text-decoration: none;
+  border: 2px solid var(--lcd); color: var(--card); background: var(--lcd); }
+.btn:hover { background: var(--orange); border-color: var(--orange); color: var(--card); }
+.btn.ghost { background: transparent; color: var(--lcd); }
+.btn.ghost:hover { color: var(--orange); background: transparent; }
+.small { font-size: 13px; color: var(--muted); }
+
+.bars { display: flex; gap: 5px; height: 64px; align-items: flex-end; margin: 28px 0 0; max-width: 420px; }
+.bars i { flex: 1; height: 100%; background: repeating-linear-gradient(to top, var(--lcd) 0 4px, transparent 4px 7px);
+  -webkit-mask: linear-gradient(to top, #000 var(--h), transparent var(--h)); mask: linear-gradient(to top, #000 var(--h), transparent var(--h));
+  animation: pulse 1.6s ease-in-out infinite alternate; animation-delay: var(--d); }
+@keyframes pulse { from { --h: 40%; } to { --h: var(--top); } }
+@property --h { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
+@media (prefers-reduced-motion: reduce) { .bars i { animation: none; --h: var(--top); } }
+
+.bezel { background: var(--card); border: 1px solid var(--line); padding: 12px; box-shadow: 0 30px 60px -30px #000; }
+.bezel img, .bezel video { display: block; width: 100%; height: auto; }
+.caption { margin: 10px 0 0; text-align: center; }
+
+section { padding: 48px 0 8px; border-top: 1px solid var(--line); margin-top: 40px; }
+h2 { color: var(--lcd); font-size: 15px; line-height: 1.6; margin: 0 0 24px; }
+h3 { color: var(--text); font-size: 17px; margin: 0 0 6px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.card { background: var(--row); border: 1px solid var(--line); padding: 20px; }
+.card p { margin: 0; color: var(--muted); }
+.dot { display: inline-block; width: 8px; height: 8px; background: var(--lcd); margin-right: 10px; vertical-align: middle; }
+
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { padding: 10px 0; border-bottom: 1px dashed var(--line); }
+ul.plain li span { color: var(--muted); }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 10px; line-height: 1.7; color: var(--lcd); }
+td.y { color: var(--lcd); } td.n { color: var(--lcd-dim); }
+
+ol.steps { padding-left: 22px; } ol.steps li { margin-bottom: 8px; }
+code { background: var(--card); padding: 2px 6px; color: var(--lcd); overflow-wrap: anywhere; }
+pre { background: var(--card); padding: 14px; overflow-x: auto; border: 1px solid var(--line); margin: 0; }
+pre code { padding: 0; }
+.codebox { position: relative; }
+.codebox pre { padding-right: 84px; }
+.copy { position: absolute; top: 8px; right: 8px; min-height: 36px; padding: 6px 12px; background: var(--row); color: var(--lcd);
+  border: 1px solid var(--line); font: 12px ui-monospace, monospace; cursor: pointer; }
+.copy:hover { color: var(--orange); }
+
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; list-style: none; padding: 14px 0; min-height: 44px; display: flex; gap: 12px; color: var(--text); }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::before { content: "+"; color: var(--lcd); width: 1ch; flex: none; }
+.faq details[open] summary::before { content: "\2212"; }
+.faq .a { padding: 0 0 16px calc(1ch + 12px); color: var(--muted); }
+.faq .a p { margin: 0 0 10px; }
+
+footer { margin: 64px 0 0; padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--static); font-size: 13px; }
+footer .mark { width: 28px; height: 28px; display: block; margin-bottom: 14px; }
+footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
+
+@media (max-width: 760px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 36px; }
+  .bars { display: none; }
+  nav { display: none; }
+}
+@media (max-width: 600px) {
+  table { font-size: 13px; } th, td { padding: 8px 6px; } th { font-size: 9px; }
+}
+article h2{margin:32px 0 12px}article li{margin:14px 0}article ol{padding-left:1.8em}</style>
+<link rel="canonical" href="https://xyzizm.github.io/spotroute-core/mac-audio-outputs-ru.html">
+<link rel="alternate" hreflang="en" href="https://xyzizm.github.io/spotroute-core/mac-audio-outputs.html">
+<link rel="alternate" hreflang="ru" href="https://xyzizm.github.io/spotroute-core/mac-audio-outputs-ru.html">
+<link rel="alternate" hreflang="x-default" href="https://xyzizm.github.io/spotroute-core/mac-audio-outputs.html">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Как вывести звук двух приложений Mac на разные устройства", "url": "https://xyzizm.github.io/spotroute-core/mac-audio-outputs-ru.html", "description": "В SpotRoute Free на macOS 14.2 и новее можно вывести музыку на Bluetooth-колонку, а браузер в наушники. Проверка займёт пять минут.", "inLanguage": "ru"}</script>
+</head>
+<body>
+<div class="wrap">
+
+<header><a class="logo" href="https://xyzizm.github.io/spotroute-core/ru.html"><img src="assets/logo.svg" alt="SpotRoute" width="181" height="32"></a><nav><a href="mac-audio-outputs.html">EN</a></nav></header>
+<main><article style="max-width:800px;margin:48px auto;overflow-wrap:anywhere">
+<p class="meta">SpotRoute for Mac · 0.15.0 beta 3 · 2026-12-13</p><h1>Как вывести звук двух приложений Mac на разные устройства</h1><p class="lead">В SpotRoute Free на macOS 14.2 и новее можно вывести музыку на Bluetooth-колонку, а браузер в наушники. Проверка займёт пять минут.</p>
+<h2>Два приложения, два выхода</h2><ol><li>Подключите оба устройства. На малой громкости проверьте их по очереди в разделе «Системные настройки → Звук → Выход». Оставьте наушники системным выходом.</li><li>Включите речь в браузере и музыку без слов в отдельном плеере. Для перенаправления звука разрешите SpotRoute захват системного аудио.</li><li>В строке плеера выберите колонку. Браузер оставьте в режиме Follows macOS. Системный выход не занимает бесплатный слот.</li><li>Послушайте оба устройства. Остановите музыку в плеере. Должна остаться только речь в наушниках. Верните музыку и остановите видео в браузере. Теперь играет только колонка.</li></ol><h2>Если звуки смешались</h2><p>Проверьте, что работают два разных приложения. Вкладки по умолчанию используют общий выход браузера. Если при подключении наушников динамики пропадают из списка, попробуйте отдельное устройство Bluetooth или USB. Оба выхода должны быть доступны одновременно.</p><p>Для отмены выберите Follows macOS в строке плеера и верните прежний системный выход.</p><section><p>Бета 3 без нотариального заверения Apple. Для маршрутизации нужен доступ к системному звуку. <a href="https://xyzizm.github.io/spotroute-core/ru.html#open">Первый запуск</a></p>
+<div class="cta"><a class="btn" href="https://github.com/xyzizm/spotroute-core/releases/tag/v0.15.0-beta3">СКАЧАТЬ БЕТУ 3</a><a class="btn ghost" href="https://t.me/spotroute">ОТЗЫВ (FEEDBACK)</a></div></section></article><section><h2>ИНСТРУКЦИИ ДЛЯ MAC</h2><div class="grid"><a class="card" href="chrome-tab-audio-ru.html">Как направить звук вкладок Chrome на разные выходы Mac</a><a class="card" href="soundsource-alternative-ru.html">SpotRoute, SoundSource и FineTune для Mac — сравнение</a></div></section></main>
+<footer>
+  <img class="mark" src="assets/mark.svg" alt="" width="28" height="28">
+  <div class="links">
+    <a href="https://github.com/xyzizm/spotroute-core">GitHub</a>
+    <a href="https://github.com/xyzizm/spotroute-core/releases">Releases</a>
+    <a href="https://t.me/spotroute">Telegram</a>
+    <a href="https://github.com/xyzizm/spotroute-core/blob/main/DONATE.md">Пожертвования</a>
+  </div>
+  <p>Сделано одним человеком, которому это было нужно и который скучает по плеерам конца 90-х. GPLv3. Не связано с Apple и музыкальными сервисами.</p>
+</footer>
+</div>
+
+<script>
+{
+  for (const b of document.querySelectorAll(".copy")) {
+    b.addEventListener("click", async () => {
+      const t = document.getElementById(b.dataset.copy).textContent;
+      try { await navigator.clipboard.writeText(t); b.textContent = "Скопировано"; }
+      catch (e) { b.textContent = "Выделите и скопируйте"; }
+      setTimeout(() => { b.textContent = "Копировать"; }, 1800);
+    });
+  }
+}
+</script>
+<!-- GoatCounter: free, no cookies, no personal data. Channel links carry ?ref=, see CHANNEL-LINKS.md. -->
+<script data-goatcounter="https://spotroute.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
