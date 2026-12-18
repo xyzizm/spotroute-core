@@ -27,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly) NSString *playbackState;
 @property (nonatomic, copy, readonly) NSSet<NSString *> *actions;
 @property (nonatomic, readonly) NSTimeInterval secondsSinceSound;
+/// Volume of the page's own player, 0...1; negative when the page has no media element to read.
+/// When known, the tab row's slider drives this volume and SpotRoute never attenuates on top of it.
+@property (nonatomic, readonly) double playerVolume;
 @end
 
 /// The tab source: started by the engine while the tab feature is on.
@@ -36,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly) NSArray<id<SRTabStream>> *tabs;
 - (void)stop;
 - (void)sendPlayback:(NSString *)action toTab:(id<SRTabStream>)tab;
+/// Sets the page player's own volume (0...1).
+- (void)setPlayerVolume:(double)volume forTab:(id<SRTabStream>)tab;
 - (void)setPending:(BOOL)pending forTab:(id<SRTabStream>)tab;
 - (void)releaseTab:(id<SRTabStream>)tab;
 /// Preview and tests: feed a message as if the extension sent it.

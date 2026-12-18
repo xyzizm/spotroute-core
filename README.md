@@ -29,7 +29,7 @@ Details and sources: [SpotRoute vs SoundSource and FineTune](https://xyzizm.gith
 ## Download
 
 Get the latest build from [Releases](https://github.com/xyzizm/spotroute-core/releases/latest):
-the `.dmg` is the easiest. SpotRoute is a beta and is not notarized by Apple yet, so macOS asks you
+the `.dmg` is the easiest. SpotRoute is not notarized by Apple yet, so macOS asks you
 to allow it once. **Read [Opening SpotRoute for the first time](OPEN-UNSIGNED.md)** before you
 start ([по-русски](OPEN-UNSIGNED.ru.md)). It also shows how to check the download's SHA-256.
 

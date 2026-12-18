@@ -58,7 +58,8 @@
 }
 
 - (void)applyControlsWithNativeVolume:(BOOL)nativeVolume {
-    self.router.volume = nativeVolume ? 1.0f : self.outputVolume;
+    // The source applies its own volume; only what it inherits (a tab under its browser row) stays here.
+    self.router.volume = nativeVolume ? fmaxf(0.0f, fminf(1.0f, self.inheritedVolume)) : self.outputVolume;
     self.router.muted = self.outputMuted;
     self.router.equalizerGains = self.routerEqualizerGains;
     self.router.spectrumEnabled = self.visualizerActive;

@@ -385,6 +385,37 @@ static int SRRunScenarioTest(const char *selfPath) {
     SRSpin(0.2);
     check(@"change undone before the click: nothing waits", [engine routeWithSourceID:talkID].isPending ? @"still pending" : nil);
 
+    // A page with its own player volume: one slider. The row shows the page's level, moves it, and
+    // never needs the hand-over for volume alone (the page plays it in the browser too).
+    NSMutableDictionary *playerTab = [tab(102, @"Conference talk", @"video.example", NO) mutableCopy];
+    NSMutableDictionary *playerState = [playerTab[@"player"] mutableCopy];
+    playerState[@"volume"] = @0.4;
+    playerTab[@"player"] = playerState;
+    [engine previewSetTabs:@[tab(101, @"Lo-fi beats radio", @"radio.example", YES), playerTab]];
+    SRSpin(0.2);
+    float pageShown = [engine routeWithSourceID:talkID].volume;
+    [engine setVolume:0.7f forSource:talkID];
+    SRSpin(0.2);
+    BOOL pageWaited = [engine routeWithSourceID:talkID].isPending || [engine routeWithSourceID:talkID].isCaptured;
+    float pageMoved = [engine routeWithSourceID:talkID].volume;
+    playerState[@"volume"] = @0.7;
+    playerTab[@"player"] = playerState.copy;
+    [engine previewSetTabs:@[tab(101, @"Lo-fi beats radio", @"radio.example", YES), playerTab]];
+    SRSpin(1.7);   // past the confirm window: the page's own slider moves next
+    playerState[@"volume"] = @0.2;
+    playerTab[@"player"] = playerState.copy;
+    [engine previewSetTabs:@[tab(101, @"Lo-fi beats radio", @"radio.example", YES), playerTab]];
+    SRSpin(0.2);
+    float pageFollowed = [engine routeWithSourceID:talkID].volume;
+    check(@"tab with its own player volume: one slider, both ways, no hand-over for volume",
+          fabsf(pageShown - 0.4f) > 0.005f ? [NSString stringWithFormat:@"row shows %.2f, page 0.40", pageShown]
+          : pageWaited ? @"volume alone asked for the hand-over"
+          : fabsf(pageMoved - 0.7f) > 0.005f ? @"row did not move"
+          : fabsf(pageFollowed - 0.2f) > 0.005f ? [NSString stringWithFormat:@"row %.2f did not follow the page 0.20", pageFollowed] : nil);
+    [engine setVolume:1.0f forSource:talkID];
+    [engine previewSetTabs:startTabs];
+    SRSpin(0.2);
+
     [engine previewSetTabs:@[tab(103, @"Radio again", @"radio.example", YES), tab(102, @"Conference talk", @"video.example", NO)]];
     SRSpin(0.2);
     check(@"tab closed, new tab of the same site gets the site's route",

@@ -483,7 +483,11 @@ static NSString *SRJournalName(SREngineSource *source) {
 }
 
 - (BOOL)usesNativeVolume:(SREngineSource *)source {
-    if (self.preview || !self.appVolumeSyncEnabled) return NO;
+    if (!self.appVolumeSyncEnabled) return NO;
+    // A tab whose page has its own player: the row's slider is that player's volume.
+    id<SRTabStream> tab = self.tabsBySource[source.session.process.sourceIdentifier];
+    if (tab != nil) return tab.playerVolume >= 0;
+    if (self.preview) return NO;
     BOOL first = !source.appScriptChecked;
     SRScriptableApp *script = [self scriptFor:source];
     if (first && script.hasVolume && script.isPermitted) [self readAppVolume:source];
@@ -523,7 +527,7 @@ static NSString *SRJournalName(SREngineSource *source) {
     if (lrintf(source.session.volume * 100.0f) == volume) return;
     source.session.volume = value;
     [self.defaults setFloat:value forKey:[self defaultsKey:@"volume" source:source.session.process.sourceIdentifier]];
-    source.session.router.volume = 1.0f; // the app applies it; never attenuate twice
+    [source.session applyControlsWithNativeVolume:YES]; // the app applies it; never attenuate twice
     [self publishChange];
 }
 
@@ -624,6 +628,15 @@ static NSString *SRJournalName(SREngineSource *source) {
         }
         NSInteger percentage = lrintf(current.session.volume * 100.0f);
         NSUInteger revision = current.volumeRevision;
+        id<SRTabStream> tab = self.tabsBySource[current.session.process.sourceIdentifier];
+        if (tab != nil) {
+            // The page's player: one message, its next report confirms it (reports come about once a second).
+            current.appVolumeWritePending = NO;
+            [self.tabsBridge setPlayerVolume:percentage / 100.0 forTab:tab];
+            current.appVolumeRequested = percentage;
+            current.appVolumeConfirmUntil = NSProcessInfo.processInfo.systemUptime + 1.5;
+            return;
+        }
         SRScriptableApp *script = current.appScript;
         [script performEvent:^NSInteger{ return [script writeVolume:percentage]; }
                   completion:^(NSInteger sent) {
@@ -789,6 +802,12 @@ static NSString *SRJournalName(SREngineSource *source) {
         if (![captured containsObject:sourceID]) SRLogEvent(@"tabs", @"%@ back with the browser", sourceID);
     }
     self.capturedTabs = captured;
+    // The page's own volume moved (its slider, a keyboard key, the site itself): the row follows it.
+    for (NSString *sourceID in bySource) {
+        SREngineSource *source = self.sources[sourceID];
+        if (source == nil || source.appVolumeWritePending || ![self usesNativeVolume:source]) continue;
+        [self acceptVolume:lrint(bySource[sourceID].playerVolume * 100.0) source:source];
+    }
     [self publishChange];
 }
 
@@ -809,7 +828,7 @@ static NSString *SRJournalName(SREngineSource *source) {
         s.inheritedVolume = volume;
         s.inheritedMuted = muted;
         s.inheritedEqualizerGains = gains;
-        [s applyControlsWithNativeVolume:NO];
+        [s applyControlsWithNativeVolume:[self usesNativeVolume:source]];
     }
 }
 
@@ -826,7 +845,9 @@ static NSString *SRJournalName(SREngineSource *source) {
     id<SRTabStream> tab = self.tabsBySource[source.session.process.sourceIdentifier];
     if (tab == nil) return;
     SRRouteSession *session = source.session;
-    BOOL plain = session.desiredDeviceUID.length == 0 && session.volume > 0.995f && !session.isMuted
+    // The page's own volume plays in the browser too, so it never needs the hand-over.
+    BOOL plainVolume = session.volume > 0.995f || [self usesNativeVolume:source];
+    BOOL plain = session.desiredDeviceUID.length == 0 && plainVolume && !session.isMuted
         && !SRGainsActive(session.effectiveEqualizerGains);
     if (tab.isCaptured && plain) {
         [self.tabsBridge releaseTab:tab];
