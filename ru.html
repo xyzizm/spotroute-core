@@ -193,6 +193,19 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
   <p class="small caption">Две вкладки, два выхода: доклад в наушниках, lo-fi на колонке. 10 секунд, без звука.</p>
 </section>
 
+<section id="legacy"><h2>SPOTROUTE LEGACY</h2>
+<time datetime="2026-12-18">18 декабря 2026</time>
+<p><strong>Хороший Mac может служить десять лет. Хотелось бы, чтобы и SpotRoute на нём работал.</strong></p>
+<p>Мы начали разработку SpotRoute Legacy — версии для старых Mac. Первая цель — macOS 11 Big Sur.</p>
+<p>Хочется, чтобы и на таком компьютере можно было оставить музыку на колонках, надеть наушники и посмотреть видео, не мешая тем, кто слушает музыку.</p>
+<p>Но есть техническая сложность. Для работы со звуком отдельных приложений SpotRoute использует <a href="https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps">Core Audio Process Taps</a>. Apple добавила этот механизм только в macOS 14.2. На Big Sur его попросту нет.</p>
+<p>Поэтому для Legacy ищем другой способ работы со звуком.</p>
+<p>Первые шаги уже сделали. Собрали прототип для обеих архитектур — Intel и Apple Silicon. На Mac с M1 под современной macOS он успешно обнаружил два аудиовыхода.</p>
+<p>Теперь предстоит проверить его на самой Big Sur и решить главную задачу — разделить аудиопотоки приложений.</p>
+<p>Пока мы в самом начале пути. Будем рассказывать, что получается и с какими трудностями сталкиваемся.</p>
+<p>А у вас ещё работает старый Mac? Расскажите в <a href="https://t.me/spotroute">Telegram</a>, какая у вас модель, какого года и на какой версии macOS она работает. Нам интересно, на каких компьютерах SpotRoute Legacy мог бы пригодиться.</p>
+</section>
+
 <section><h2>ИНСТРУКЦИИ ДЛЯ MAC</h2><div class="grid"><a class="card" href="mac-audio-outputs-ru.html">Как вывести звук двух приложений Mac на разные устройства</a><a class="card" href="chrome-tab-audio-ru.html">Как направить звук вкладок Chrome на разные выходы Mac</a><a class="card" href="soundsource-alternative-ru.html">SpotRoute, SoundSource и FineTune для Mac — сравнение</a></div></section>
 <section id="features">
   <h2>ВОЗМОЖНОСТИ</h2>

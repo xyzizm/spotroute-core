@@ -193,6 +193,17 @@ footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12
   <p class="small caption">Two tabs, two outputs: the conference talk in headphones, lo-fi on the speaker. 10 seconds, no sound.</p>
 </section>
 
+<section id="legacy"><h2>SPOTROUTE LEGACY</h2>
+<time datetime="2026-12-18">December 18, 2026</time>
+<p><strong>A good Mac can last ten years. We’d like SpotRoute to run on it, too.</strong></p>
+<p>We’ve started work on SpotRoute Legacy for older Macs. Our first target is macOS 11 Big Sur.</p>
+<p>Imagine leaving music on the speakers for everyone in the room while you put on headphones to watch a video.</p>
+<p>SpotRoute uses <a href="https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps">Core Audio process taps</a> to capture sound from individual apps. Apple introduced them in macOS 14.2, so we need a different approach on Big Sur.</p>
+<p>We built a prototype for Intel and Apple silicon. On an M1 Mac running a newer version of macOS, it detected two audio outputs.</p>
+<p>We still need to test on Big Sur itself and get separate apps playing through different outputs. We’ll share what works and where we get stuck.</p>
+<p>Still using an older Mac? Tell us its model, year and macOS version on <a href="https://t.me/spotroute">Telegram</a>. That will help us decide which Macs to test.</p>
+</section>
+
 <section><h2>MAC AUDIO GUIDES</h2><div class="grid"><a class="card" href="mac-audio-outputs.html">How to send Mac apps to different audio outputs</a><a class="card" href="chrome-tab-audio.html">How to play Chrome tabs through different speakers on Mac</a><a class="card" href="soundsource-alternative.html">SpotRoute vs SoundSource and FineTune for Mac</a></div></section>
 <section id="features">
   <h2>WHAT IT DOES</h2>
