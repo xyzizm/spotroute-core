@@ -64,6 +64,9 @@ static Class SRRegisteredProviderClass;
 + (SRTier)requiredTierForFeature:(SRFeature)feature {
     switch (feature) {
         case SRFeatureAppVolume:
+            // Per-app volume is what SpotRoute is for, so it is free in every build (owner, 2026-12-19).
+            // A lock on it once made sound jump to 100 % at trial end (audit P0-1).
+            return SRTierFree;
         case SRFeatureOutputFollows:
             return SRTierSupporter;
         case SRFeatureBluetoothRestore:
@@ -76,6 +79,7 @@ static Class SRRegisteredProviderClass;
 }
 
 - (BOOL)isEnabled:(SRFeature)feature {
+    if ([SRFeatureGate requiredTierForFeature:feature] == SRTierFree) return YES;
     if (!self.hasProModule && self.tierOverride < 0) return NO;
     return self.tier >= [SRFeatureGate requiredTierForFeature:feature];
 }

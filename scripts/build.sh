@@ -11,7 +11,7 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 EDITION="${SPOTROUTE_EDITION:-full}"
 VERSION="0.15.0"
-BUILD_NUMBER="45"
+BUILD_NUMBER="46"
 if [[ "$EDITION" == "core" ]]; then
   OUT="${SPOTROUTE_OUT:-$ROOT/build/v015-core}"; BUNDLE_ID="${SPOTROUTE_BUNDLE_ID:-ru.spotroute.app.core}"
 else

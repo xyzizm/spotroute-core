@@ -331,6 +331,18 @@ static BOOL SRRouteSessionSelfTest(NSError **error) {
         }
         return NO;
     }
+    // Audit P0-1: a feature lock never lifts an attenuation already in place.
+    SRRouteSession *locked = [[SRRouteSession alloc] initWithEqualizerGains:flat];
+    locked.volume = 0.2f;
+    [locked applyControlsWithNativeVolume:NO];
+    float before = locked.router.volume;
+    locked.volumeLocked = YES;
+    [locked applyControlsWithNativeVolume:NO];
+    if (locked.router.volume > before + 0.0001f || locked.outputVolume > 0.2001f
+        || ![locked needsRouterWithNativeVolume:NO]) {
+        if (error != NULL) { *error = SRError(80, @"A volume lock made the source louder (or dropped its route)."); }
+        return NO;
+    }
     return YES;
 }
 

@@ -21,8 +21,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) float inheritedVolume;
 @property (nonatomic) BOOL inheritedMuted;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *inheritedEqualizerGains;
-/// Feature gates (SpotRoute 0.15): a locked own volume plays at 100 % and an override replaces the
-/// own EQ curve; the saved values stay untouched, so they come back when the lock goes away.
+/// Feature gates (SpotRoute 0.15): a locked own volume refuses new attenuation but keeps playing the
+/// level already in place (a lock must never make a source louder on its own); an override replaces
+/// the own EQ curve. Saved values stay untouched, so they come back when the lock goes away.
 @property (nonatomic) BOOL volumeLocked;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *equalizerOverride;
 /// What the router plays with: own levels combined with the inherited ones.

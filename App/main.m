@@ -416,6 +416,33 @@ static int SRRunScenarioTest(const char *selfPath) {
     [engine previewSetTabs:startTabs];
     SRSpin(0.2);
 
+    // Audit P0-1: SpotRoute attenuates a handed-over tab, then its page starts to publish its own volume
+    // (at full level). The attenuation must stay until the page confirms SpotRoute's level: never louder.
+    [engine setVolume:0.3f forSource:radioID];
+    SRSpin(0.2);
+    float attenuated = [engine previewOutputVolumeForSource:radioID];
+    NSMutableDictionary *loudTab = [tab(101, @"Lo-fi beats radio", @"radio.example", YES) mutableCopy];
+    NSMutableDictionary *loudPlayer = [loudTab[@"player"] mutableCopy];
+    loudPlayer[@"volume"] = @1.0;
+    loudTab[@"player"] = loudPlayer.copy;
+    [engine previewSetTabs:@[loudTab, tab(102, @"Conference talk", @"video.example", NO)]];
+    SRSpin(0.3);
+    float whileHandingOver = [engine previewOutputVolumeForSource:radioID];
+    float rowWhileHandingOver = [engine routeWithSourceID:radioID].volume;
+    loudPlayer[@"volume"] = @0.3;   // the page applied the level SpotRoute sent
+    loudTab[@"player"] = loudPlayer.copy;
+    [engine previewSetTabs:@[loudTab, tab(102, @"Conference talk", @"video.example", NO)]];
+    SRSpin(0.2);
+    float routerAfter = [engine previewOutputVolumeForSource:radioID];
+    check(@"page volume takes over without a jump in loudness",
+          attenuated > 0.31f ? [NSString stringWithFormat:@"not attenuated first (%.2f)", attenuated]
+          : whileHandingOver > attenuated + 0.01f ? [NSString stringWithFormat:@"router %.2f → %.2f before the page had the level", attenuated, whileHandingOver]
+          : fabsf(rowWhileHandingOver - 0.3f) > 0.01f ? @"row took the page's full level"
+          : routerAfter * 0.3f > attenuated + 0.01f ? @"louder after the hand-over" : nil);
+    [engine setVolume:1.0f forSource:radioID];
+    [engine previewSetTabs:startTabs];
+    SRSpin(0.2);
+
     [engine previewSetTabs:@[tab(103, @"Radio again", @"radio.example", YES), tab(102, @"Conference talk", @"video.example", NO)]];
     SRSpin(0.2);
     check(@"tab closed, new tab of the same site gets the site's route",
@@ -597,9 +624,25 @@ static int SRRunGateTest(void) {
         [engine.defaults setDouble:now forKey:[@"SpotRoute.lastUse." stringByAppendingString:app]];
     }
     [engine.defaults setDouble:1000 forKey:@"SpotRoute.lastUse.app:preview.music"];   // oldest use
+    // The thank-you ends while Music plays with its own curve: nothing about its sound changes until
+    // it falls quiet (trial end never moves sound mid-track); then the Free rules apply.
+    NSArray *graceCurve = @[@5, @-2, @1, @0, @0, @0, @0, @0, @0, @2];
+    [engine setEqualizerGains:graceCurve forSource:music];
+    [engine previewSetAudible:YES forSource:music];
+    SRSpin(0.1);
     [notices removeAllObjects];
     gate.tierOverride = SRTierFree;
     SRSpin(0.3);
+    BOOL graceKeptRoute = !route(music).isParked && [route(music).deviceUID isEqualToString:@"preview:speaker"];
+    BOOL graceKeptCurve = !route(music).isEqualizerLocked && SREqualizerGainsEqual(route(music).equalizerGains, graceCurve);
+    BOOL graceNoted = [notices.lastObject containsString:@"KEEPS PLAYING"];
+    [engine previewSetAudible:NO forSource:music];
+    [notices removeAllObjects];
+    [engine previewEndQuietGraces];
+    SRSpin(0.3);
+    check(@"trial end: playing app keeps output and curve until it stops",
+          !graceKeptRoute ? @"moved to the macOS output while playing" : !graceKeptCurve ? @"curve changed while playing"
+          : !graceNoted ? @"no note" : nil);
     check(@"Free: downgrade keeps 3 routes", engine.routeSlotsUsed != 3 ? [NSString stringWithFormat:@"%lu slots", (unsigned long)engine.routeSlotsUsed] : nil);
     check(@"Free: least recently used app parked, choice kept",
           !route(music).isParked ? @"music not parked"
@@ -632,14 +675,15 @@ static int SRRunGateTest(void) {
     SRSpin(0.1);
     check(@"Esc closes the note", [controller isNoticeShown] ? @"still shown" : nil);
 
-    // Locked: per-app volume (Supporter) and custom EQ (Pro) are refused but stay saved.
-    float savedVolume = [engine.defaults floatForKey:@"SpotRoute.volume.app:preview.player"];
-    [notices removeAllObjects];
+    // Per-app volume is free (owner, 2026-12-19): both ways, no lock. Custom EQ (Pro) is refused but stays saved.
     [engine setVolume:0.2f forSource:player];
     SRSpin(0.1);
-    check(@"Free: volume refused, saved level kept",
-          fabsf([engine.defaults floatForKey:@"SpotRoute.volume.app:preview.player"] - savedVolume) > 0.001f ? @"saved volume changed"
-          : !route(player).isVolumeLocked ? @"row not locked" : notices.count == 0 ? @"no note" : nil);
+    float freeLower = [engine previewOutputVolumeForSource:player];
+    [engine setVolume:0.7f forSource:player];
+    SRSpin(0.1);
+    check(@"Free: per-app volume works both ways",
+          route(player).isVolumeLocked ? @"row locked" : fabsf(freeLower - 0.2f) > 0.01f ? @"lowering refused"
+          : fabsf([engine previewOutputVolumeForSource:player] - 0.7f) > 0.01f ? @"raising refused" : nil);
     NSArray *custom = @[@6, @-3, @2, @0, @0, @0, @0, @0, @0, @1];
     [engine setEqualizerGains:custom forSource:player];
     SRSpin(0.1);
@@ -651,24 +695,48 @@ static int SRRunGateTest(void) {
         check(@"Free: EQ preset allowed", !SREqualizerGainsEqual(route(player).equalizerGains, preset) ? @"preset refused" : nil);
     }
 
-    // Free: an output that disconnects is not returned to by itself (Bluetooth auto-restore is Pro).
+    // Free, pause mode (default): a lost output never sends the app to the macOS output (audit P0-2).
+    // It is held silent with its choice kept and comes back with the output; only resuming is Pro.
     [engine previewSetDevice:@"preview:speaker" present:NO];
     SRSpin(0.3);
-    BOOL fellBack = route(calls).deviceUID.length == 0;
+    BOOL keptChoice = [route(calls).deviceUID isEqualToString:@"preview:speaker"];
+    BOOL missing = route(calls).phase == SRRouteHealthPhaseDestinationMissing;
     [engine previewSetDevice:@"preview:speaker" present:YES];
     SRSpin(0.3);
-    check(@"Free: output lost → macOS output, no automatic return",
-          !fellBack ? @"route kept waiting" : route(calls).deviceUID.length > 0 ? @"route came back by itself" : nil);
+    check(@"Free: output lost → held with its choice, back with the output",
+          !keptChoice ? @"fell back to the macOS output" : !missing ? @"row does not say the output is missing"
+          : route(calls).phase != SRRouteHealthPhaseActive ? @"route did not come back" : nil);
+    // Free with "Play on the macOS output" chosen: plays there while the output is gone, the choice is kept
+    // and the route comes back with the output (the return is free; only resuming playback is Pro).
+    [engine setPlayOnMacWhenOutputLost:YES];
+    [engine previewSetDevice:@"preview:speaker" present:NO];
+    SRSpin(0.3);
+    BOOL macKept = [route(calls).deviceUID isEqualToString:@"preview:speaker"];
+    [engine previewSetDevice:@"preview:speaker" present:YES];
+    SRSpin(0.3);
+    [engine setPlayOnMacWhenOutputLost:NO];
+    check(@"Free + play on Mac: choice kept, route back with the output",
+          !macKept ? @"saved choice dropped" : route(calls).phase != SRRouteHealthPhaseActive ? @"route did not come back" : nil);
     [engine setDeviceUID:@"preview:speaker" forSource:calls];
     SRSpin(0.1);
 
-    // Supporter: volume unlocked, still 3 apps.
+    // Supporter: still 3 apps.
     gate.tierOverride = SRTierSupporter;
     SRSpin(0.2);
     [engine setVolume:0.4f forSource:player];
     SRSpin(0.1);
     check(@"Supporter: volume works, still 3 apps",
           fabsf(route(player).volume - 0.4f) > 0.01f ? @"volume refused" : engine.routeSlotsUsed > 3 ? @"limit lifted" : nil);
+
+    // Audit P0-1: the thank-you ends (trial over, key expired) while the app plays at 40 %: the level stays.
+    gate.tierOverride = SRTierFree;
+    SRSpin(0.2);
+    float keptLevel = [engine previewOutputVolumeForSource:player];
+    check(@"trial end keeps the per-app level, never louder by itself",
+          fabsf(keptLevel - 0.4f) > 0.01f ? [NSString stringWithFormat:@"level %.2f, expected 0.40", keptLevel]
+          : !route(player).isRouted ? @"route dropped (app back at its own full level)" : nil);
+    gate.tierOverride = SRTierSupporter;
+    SRSpin(0.2);
 
     // Upgrade: parked apps get their saved output back.
     gate.tierOverride = SRTierPro;

@@ -45,13 +45,15 @@ and runs on its own:
 
 - Route up to 3 apps to their own output; everything else follows the macOS output
   (the macOS output takes no slot).
-- EQ presets per app, live spectrum analyzer.
+- Per-app volume and mute, EQ presets per app, live spectrum analyzer.
+- Output-loss protection: when headphones go away the app is held silent, never sent to the
+  speakers, and its route comes back with them.
 - Main window and a menu bar item with every route.
 - Self-checks of each route, a bug report saved to a file.
 
 **The official build in Releases is not only this code.** It adds a closed-source module with
-thank-you features for donors: more apps, per-app volume, volume keys that follow the playing
-device, your own EQ curve, Bluetooth auto-restore and browser tabs (with a browser extension).
+thank-you features for donors: more apps, volume keys that follow the playing device, your own
+EQ curve, playback resume when headphones return and browser tabs (with a browser extension).
 Supporter from $3, Pro from $18 in total; new installs get 3 days of Pro to try. Details and terms:
 [DONATE.md](DONATE.md).
 

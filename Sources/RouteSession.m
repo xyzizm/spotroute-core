@@ -32,7 +32,7 @@
         }
     }
     return self.desiredDeviceUID.length > 0
-        || (!nativeVolume && !self.volumeLocked && self.volume < 0.999f)
+        || (!nativeVolume && self.volume < 0.999f)
         || self.isMuted
         || equalizerActive;
 }
@@ -43,7 +43,9 @@
 }
 
 - (float)outputVolume {
-    return (self.volumeLocked ? 1.0f : self.volume) * fmaxf(0.0f, fminf(1.0f, self.inheritedVolume));
+    // A lock never lifts an attenuation already in place (that would be a sudden jump in loudness):
+    // it only refuses new attenuation (see SREngine setVolume:forSource:).
+    return self.volume * fmaxf(0.0f, fminf(1.0f, self.inheritedVolume));
 }
 
 - (BOOL)outputMuted {

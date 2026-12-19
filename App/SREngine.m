@@ -129,6 +129,10 @@ static BOOL SRGainsActive(NSArray<NSNumber *> *gains) {
 @property (nonatomic) BOOL pauseCheckPending;
 /// The app was playing when the Mac went to sleep.
 @property (nonatomic) BOOL playingAtSleep;
+/// The tier dropped (trial over, key expired) while this source played: it keeps its output, curve
+/// and tab hand-over until it falls quiet or quits, so the thank-you ending never changes sound
+/// that is playing. The Free rules apply then.
+@property (nonatomic) BOOL gateGrace;
 /// Resume playback once the route runs again and the app is still silent, until this time.
 @property (nonatomic) NSTimeInterval resumeUntil;
 @property (nonatomic) NSTimeInterval resumeNotBefore;
@@ -143,6 +147,11 @@ static BOOL SRGainsActive(NSArray<NSNumber *> *gains) {
 @property (nonatomic, copy) void (^pendingPlayer)(void);
 @property (nonatomic) NSTimeInterval playerDeadline;
 @property (nonatomic) NSInteger appVolumeRequested;
+/// The app's own volume has taken over from SpotRoute's attenuation. Until then SpotRoute keeps
+/// attenuating, so handing the level to the app never makes the source louder (audit P0-1).
+@property (nonatomic) BOOL nativeAligned;
+/// SpotRoute's level was sent to the app (or the page) and waits for its confirmation.
+@property (nonatomic) BOOL nativeAlignPending;
 @property (nonatomic) NSTimeInterval appVolumeConfirmUntil;
 /// Route self-check state.
 @property (nonatomic, strong) SRSelfCheckTracker *selfCheck;
@@ -169,6 +178,9 @@ static BOOL SRGainsActive(NSArray<NSNumber *> *gains) {
 
 @interface SREngine ()
 @property (nonatomic, readwrite, getter=isPreview) BOOL preview;
+/// The tier the gates were last applied for; a lower one starts the grace of playing sources.
+@property (nonatomic) SRTier appliedTier;
+@property (nonatomic) BOOL gatesApplied;
 @property (nonatomic, strong) NSUserDefaults *defaults;
 @property (nonatomic, copy, readwrite) NSArray<SRDevice *> *devices;
 @property (nonatomic, copy) NSArray<SRAudioProcess *> *processes;
@@ -465,12 +477,11 @@ static NSString *SRJournalName(SREngineSource *source) {
                 SREngine *engine = weakSelf;
                 SREngineSource *current = weakSource;
                 if (!engine || !current || engine.sources[current.session.process.sourceIdentifier] != current) return;
-                BOOL native = [engine usesNativeVolume:current];
+                BOOL native = [engine nativeVolumeApplied:current];
                 if (native && current.askingAutomation && current.volumeRevision) [engine scheduleAppVolumeWrite:current];
                 else if (native) [engine readAppVolume:current];
                 [engine runPendingPlayer:current];
                 [current.session applyControlsWithNativeVolume:native];
-                current.session.router.volume = native ? 1.0f : current.session.outputVolume;
                 [engine reconcile:current showErrors:NO];
                 [engine publishChange];
             };
@@ -492,6 +503,42 @@ static NSString *SRJournalName(SREngineSource *source) {
     SRScriptableApp *script = [self scriptFor:source];
     if (first && script.hasVolume && script.isPermitted) [self readAppVolume:source];
     return script.hasVolume && script.isPermitted;
+}
+
+/// What the router plays with: the app's own volume only once it carries SpotRoute's level.
+/// The first time a source turns native while SpotRoute attenuates it, SpotRoute's level is written
+/// to the app first and the attenuation stays until the app confirms it. Without that step the
+/// router went to 100 % at once while the app still played at its own (often full) level: a sudden
+/// jump in loudness (audit 2026-12-19, P0-1). Quieter for a moment is fine, louder is not.
+- (BOOL)nativeVolumeApplied:(SREngineSource *)source {
+    if (![self usesNativeVolume:source]) {
+        source.nativeAligned = NO;
+        source.nativeAlignPending = NO;
+        return NO;
+    }
+    if (source.nativeAligned) return YES;
+    if (source.session.volume >= 0.999f && !source.nativeAlignPending) {
+        // No attenuation to hand over: the app's own level is what plays already.
+        source.nativeAligned = YES;
+        return YES;
+    }
+    if (!source.nativeAlignPending) {
+        source.nativeAlignPending = YES;
+        SRLogEvent(@"volume", @"%@: handing SpotRoute's level to the app before its own volume takes over", SRJournalName(source));
+        [self scheduleAppVolumeWrite:source];
+    }
+    return NO;
+}
+
+/// The app (or page) confirmed SpotRoute's level: from now on its own volume is the one control.
+- (void)finishNativeAlignment:(SREngineSource *)source {
+    source.nativeAlignPending = NO;
+    source.nativeAligned = YES;
+    SRLogEvent(@"volume", @"%@: the app's own volume took over", SRJournalName(source));
+    [source.session applyControlsWithNativeVolume:YES];
+    [self refreshInheritedLevels];
+    [self reconcile:source showErrors:NO];
+    [self publishChange];
 }
 
 - (void)readAppVolume:(SREngineSource *)source {
@@ -521,6 +568,15 @@ static NSString *SRJournalName(SREngineSource *source) {
         }
         return;
     }
+    if (source.nativeAlignPending) {
+        // Only the confirmation of SpotRoute's level ends the hand-over; any other reading waits.
+        if (source.appVolumeConfirmUntil > 0 && labs(volume - source.appVolumeRequested) <= 1) {
+            source.appVolumeConfirmUntil = 0;
+            [self finishNativeAlignment:source];
+        }
+        return;
+    }
+    if (!source.nativeAligned) return;
     if (NSProcessInfo.processInfo.systemUptime < source.appVolumeConfirmUntil && volume != source.appVolumeRequested) return;
     source.appVolumeConfirmUntil = 0;
     float value = volume / 100.0f;
@@ -577,9 +633,8 @@ static NSString *SRJournalName(SREngineSource *source) {
             [engine postMessage:SRTextF(@"msg.playerDenied", current.session.process.name ?: @"")];
         }
         SRLogEvent(@"volume", @"Automation for %@: %@", SRJournalName(current), granted ? @"allowed" : @"not allowed");
-        BOOL native = [engine usesNativeVolume:current];
+        BOOL native = [engine nativeVolumeApplied:current];
         [current.session applyControlsWithNativeVolume:native];
-        current.session.router.volume = native ? 1.0f : current.session.outputVolume;
         if (native && current.volumeRevision) [engine scheduleAppVolumeWrite:current];   // the app takes over the level set so far
         [engine reconcile:current showErrors:NO];
         [engine publishChange];
@@ -590,7 +645,7 @@ static NSString *SRJournalName(SREngineSource *source) {
     (void)timer;
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     for (SREngineSource *source in self.sources.allValues) {
-        if (source.appScript != nil && !source.appVolumeWritePending && [self usesNativeVolume:source]) {
+        if (source.appScript != nil && !source.appVolumeWritePending && [self nativeVolumeApplied:source]) {
             [self readAppVolume:source];
         }
         // The app's own player state drives its ▶/II; often while the window is open, rarely else.
@@ -646,7 +701,11 @@ static NSString *SRJournalName(SREngineSource *source) {
             if (sent) {
                 current.appVolumeRequested = percentage;
                 current.appVolumeConfirmUntil = NSProcessInfo.processInfo.systemUptime + 0.35;
-            } else if (script.isDenied) [self acceptVolume:-1 source:current];
+                if (current.nativeAlignPending) [self finishNativeAlignment:current];
+            } else {
+                current.nativeAlignPending = NO;   // not handed over: SpotRoute keeps attenuating, retried later
+                if (script.isDenied) [self acceptVolume:-1 source:current];
+            }
         }];
     });
 }
@@ -655,9 +714,7 @@ static NSString *SRJournalName(SREngineSource *source) {
     _appVolumeSyncEnabled = enabled;
     [self.defaults setBool:enabled forKey:@"SpotRoute.appVolumeSync"];
     for (SREngineSource *source in self.sources.allValues) {
-        BOOL native = [self usesNativeVolume:source];
-        [source.session applyControlsWithNativeVolume:native];
-        if (!native) source.session.router.volume = source.session.outputVolume;
+        [source.session applyControlsWithNativeVolume:[self nativeVolumeApplied:source]];
         [self reconcile:source showErrors:NO];
     }
     [self publishChange];
@@ -669,7 +726,7 @@ static NSString *SRJournalName(SREngineSource *source) {
     if (source.session.process.stream != nil) return tab.isCaptured;
     // Every process of the app has its own route: nothing is left for the app row's own tap.
     if (source.session.process.objectIDs.count == 0) return NO;
-    return [source.session needsRouterWithNativeVolume:[self usesNativeVolume:source]];
+    return [source.session needsRouterWithNativeVolume:[self nativeVolumeApplied:source]];
 }
 
 - (SRDevice *)destinationForSource:(SREngineSource *)source {
@@ -697,6 +754,12 @@ static NSString *SRJournalName(SREngineSource *source) {
 /// When it stops, every handed-over tab goes back to its browser, so nothing falls silent.
 - (void)updateTabsService {
     BOOL allowed = [SRFeatureGate.shared isEnabled:SRFeatureTabs];
+    if (!allowed && self.tabsBridge != nil) {
+        // A handed-over tab that plays keeps its output until it falls quiet (trial end never moves sound).
+        for (SREngineSource *source in self.sources.allValues) {
+            if (source.gateGrace && self.tabsBySource[source.session.process.sourceIdentifier].isCaptured) allowed = YES;
+        }
+    }
     if (allowed && self.tabsBridge == nil) {
         self.tabsBridge = [SRFeatureGate.shared.provider makeTabsServiceForPreview:self.preview];
         __weak SREngine *weakSelf = self;
@@ -819,7 +882,7 @@ static NSString *SRJournalName(SREngineSource *source) {
         if (parentID == nil) continue;
         SREngineSource *parent = self.sources[parentID];
         SRRouteSession *p = parent.session;
-        float volume = (p == nil || p.volumeLocked || [self usesNativeVolume:parent]) ? 1.0f : p.volume;
+        float volume = (p == nil || [self nativeVolumeApplied:parent]) ? 1.0f : p.volume;
         BOOL muted = p.isMuted;
         NSArray *gains = p != nil && SRGainsActive(p.effectiveEqualizerGains) ? p.effectiveEqualizerGains : nil;
         SRRouteSession *s = source.session;
@@ -828,7 +891,7 @@ static NSString *SRJournalName(SREngineSource *source) {
         s.inheritedVolume = volume;
         s.inheritedMuted = muted;
         s.inheritedEqualizerGains = gains;
-        [s applyControlsWithNativeVolume:[self usesNativeVolume:source]];
+        [s applyControlsWithNativeVolume:[self nativeVolumeApplied:source]];
     }
 }
 
@@ -940,7 +1003,7 @@ static NSString *SRJournalName(SREngineSource *source) {
             [self gateSource:source];
             [self parkIfOverLimit:source];
         }
-        [source.session applyControlsWithNativeVolume:[self usesNativeVolume:source]];
+        [source.session applyControlsWithNativeVolume:[self nativeVolumeApplied:source]];
         source.session.visualizerActive = [self.inspectedSourceID isEqualToString:process.sourceIdentifier];
         source.session.router.spectrumEnabled = source.session.visualizerActive;
         [self reconcile:source showErrors:NO];
@@ -1153,7 +1216,8 @@ static NSString *SRJournalName(SREngineSource *source) {
 - (void)setVolume:(float)volume forSource:(NSString *)sourceID {
     SREngineSource *source = [self sourceFor:sourceID];
     if (source == nil) return;
-    if (![SRFeatureGate.shared isEnabled:SRFeatureAppVolume]) {
+    // Locked (Free): new attenuation is refused, but raising a level kept from before is always allowed.
+    if (![SRFeatureGate.shared isEnabled:SRFeatureAppVolume] && volume < source.session.volume + 0.001f) {
         [self postNotice:SRText(@"notice.volume")];
         [self publishChange];
         return;
@@ -1162,11 +1226,8 @@ static NSString *SRJournalName(SREngineSource *source) {
     if (self.appVolumeSyncEnabled) [self askAutomationForSource:source];
     source.session.volume = fmaxf(0.0f, fminf(1.0f, volume));
     [self.defaults setFloat:source.session.volume forKey:[self defaultsKey:@"volume" source:sourceID]];
-    if ([self usesNativeVolume:source]) {
-        [self scheduleAppVolumeWrite:source];
-    } else {
-        source.session.router.volume = source.session.outputVolume;
-    }
+    if ([self usesNativeVolume:source]) [self scheduleAppVolumeWrite:source];
+    if (![self nativeVolumeApplied:source]) source.session.router.volume = source.session.outputVolume;
     [self reconcile:source showErrors:NO];
     [self tabRouteChanged:source];
     [self publishChange];
@@ -1264,17 +1325,13 @@ static NSString *SRJournalName(SREngineSource *source) {
         [self updateHealth:source reason:SRRouteHealthReasonNotRequested];
         return;
     }
-    BOOL native = [self usesNativeVolume:source];
+    BOOL native = [self nativeVolumeApplied:source];
     SRDevice *destination = [self destinationForSource:source];
-    if (destination == nil && [self dropLostRouteIfNoRestore:source]) {
-        [self reconcile:source showErrors:NO];
-        return;
-    }
     if (destination == nil) {
-        // The chosen output is gone. Never let the app play into nothing. Pause mode: if it was
-        // playing, press the system Play/Pause key and hold it silent for the 3 s check; then (and
-        // in every other case) release it, so whatever it plays goes to the macOS output.
-        // Recovery keeps retrying, and the route returns by itself when the output comes back.
+        // The chosen output is gone. Pause mode (the default): pause the app if it plays and keep it
+        // captured but silent, whatever the pause did, so its sound never jumps from the lost
+        // headphones to the Mac speakers (audit 2026-12-19, P0-2). Only "Play on the macOS output"
+        // releases it there. Recovery keeps retrying; the route comes back when the output does.
         [self.learning discardEpisodeForKey:source.learningKey];
         source.learningGeneration += 1;
         BOOL firstTime = !source.handledOutputLoss;
@@ -1283,23 +1340,34 @@ static NSString *SRJournalName(SREngineSource *source) {
         NSString *lost = [self deviceWithUID:source.session.desiredDeviceUID].name
             ?: [self nameForDeviceUID:source.session.desiredDeviceUID];
         if (firstTime && !self.playOnMacWhenOutputLost) [self pauseAfterOutputLoss:source lostName:lost];
-        if (!source.pauseCheckPending) {
+        if (self.playOnMacWhenOutputLost) {
             [source.session stopRouter];
             source.quietSince = 0;
-            if (firstTime && !source.pausedByOutputLoss) [self postMessage:SRTextF(@"msg.lostPlayOnMac", lost, name)];
+            if (firstTime) [self postMessage:SRTextF(@"msg.lostPlayOnMac", lost, name)];
         } else {
             NSError *holdError = nil;
-            [self.coordinator applySession:source.session destination:nil holdingDevice:[self defaultOutputDevice]
-                              nativeVolume:native destinationAvailable:^BOOL(NSString *uid) { (void)uid; return NO; }
-                                     error:&holdError];
+            SRRouteApplyOutcome hold = [self.coordinator applySession:source.session destination:nil
+                                                         holdingDevice:[self defaultOutputDevice] nativeVolume:native
+                                                  destinationAvailable:^BOOL(NSString *uid) { (void)uid; return NO; }
+                                                                 error:&holdError];
+            if (hold == SRRouteApplyOutcomeHoldingFailed) {
+                // No output to hold on (or the tap failed): nothing keeps it silent; say so plainly.
+                SRLogEvent(@"route", @"%@ lost %@: could not hold it silent", SRJournalName(source), lost);
+                if (firstTime) [self postMessage:SRTextF(@"msg.lostPlayOnMac", lost, name)];
+            } else if (firstTime && !source.pausedByOutputLoss && !source.pauseCheckPending) {
+                [self postMessage:SRTextF(@"msg.lostHeld", lost, name)];
+            }
         }
         [self beginRecovery:source];
         [self updateHealth:source reason:SRRouteHealthReasonDestinationUnavailable];
         if (showErrors && !firstTime) [self postMessage:SRTextF(@"msg.deviceMissing", name)];
         return;
     }
-    if (source.handledOutputLoss && source.pausedByOutputLoss) [self wantResume:source delay:1.0 window:30.0];
-    if (source.handledOutputLoss) {
+    // The route comes back for everyone (held silent until then); resuming playback by itself is Pro.
+    // Only a resume spends a trial day: the return itself is free.
+    if (source.handledOutputLoss && source.pausedByOutputLoss
+        && [SRFeatureGate.shared isEnabled:SRFeatureBluetoothRestore]) {
+        [self wantResume:source delay:1.0 window:30.0];
         [SRFeatureGate.shared featureDidWork:SRFeatureBluetoothRestore subject:source.session.process.sourceIdentifier];
     }
     source.handledOutputLoss = NO;
@@ -1443,15 +1511,15 @@ static NSString *SRJournalName(SREngineSource *source) {
                 if (paused && revision == source.playerRevision) {
                     source.appPlaying = NO;
                     if (!source.handledOutputLoss) {
-                        [self wantResume:source delay:1 window:30];
+                        if ([SRFeatureGate.shared isEnabled:SRFeatureBluetoothRestore]) [self wantResume:source delay:1 window:30];
                         return;
                     }
                     source.pausedByOutputLoss = YES;
-                    [self postMessage:SRTextF(@"msg.lostPaused", lost, name)];
+                    [self postMessage:SRTextF([SRFeatureGate.shared isEnabled:SRFeatureBluetoothRestore] ? @"msg.lostPaused" : @"msg.lostPausedHeld", lost, name)];
                 }
                 if (!source.handledOutputLoss) return;
                 source.pauseCheckPending = NO;
-                if (!paused) [self postMessage:SRTextF(@"msg.lostPlayOnMac", lost, name)];
+                if (!paused) [self postMessage:SRTextF(@"msg.lostHeld", lost, name)];
                 [self reconcile:source showErrors:NO];
             };
             if (playing && revision == source.playerRevision)
@@ -1461,18 +1529,18 @@ static NSString *SRJournalName(SREngineSource *source) {
         return;
     }
     if (![self isPlaying:source]) {
-        SRLogEvent(@"route", @"%@ lost %@: was not playing, released to the macOS output", name, lost);
+        SRLogEvent(@"route", @"%@ lost %@: was not playing, held silent", name, lost);
         return;
     }
     if (!SRSendPlayPauseKey()) {
-        SRLogEvent(@"route", @"%@ lost %@: no Accessibility for the pause key, plays on the macOS output", name, lost);
+        SRLogEvent(@"route", @"%@ lost %@: no Accessibility for the pause key, held silent", name, lost);
         return;
     }
     source.pausedByOutputLoss = YES;
     source.pauseCheckPending = YES;
     NSTimeInterval pressedAt = [NSDate timeIntervalSinceReferenceDate];
     SRLogEvent(@"route", @"%@ lost %@: Play/Pause sent", name, lost);
-    [self postMessage:SRTextF(@"msg.lostPaused", lost, name)];
+    [self postMessage:SRTextF([SRFeatureGate.shared isEnabled:SRFeatureBluetoothRestore] ? @"msg.lostPaused" : @"msg.lostPausedHeld", lost, name)];
     // The key goes to whichever app owns playback. If this app still sounds 3 s later, the key
     // paused some other app: press it again to give that one back, and keep this one silent.
     __weak SREngine *weakSelf = self;
@@ -1485,10 +1553,10 @@ static NSString *SRJournalName(SREngineSource *source) {
         if (current.pausedByOutputLoss && current.lastAudibleAt > pressedAt + 1.5) {
             SRSendPlayPauseKey();
             current.pausedByOutputLoss = NO;
-            SRLogEvent(@"route", @"%@ kept playing: Play/Pause reached another app, undone", name);
-            [engine postMessage:SRTextF(@"msg.lostPlayOnMac", lost, name)];
+            SRLogEvent(@"route", @"%@ kept playing: Play/Pause reached another app, undone; held silent", name);
+            [engine postMessage:SRTextF(@"msg.lostHeld", lost, name)];
         }
-        // Released either way; the route itself comes back when the output does.
+        // Held silent either way (pause mode); the route itself comes back when the output does.
         if (current.handledOutputLoss) [engine reconcile:current showErrors:NO];
     });
 }
@@ -2279,13 +2347,54 @@ static pid_t SRProcessObjectPID(AudioObjectID objectID) {
     SRFeatureGate *gate = SRFeatureGate.shared;
     SRRouteSession *session = source.session;
     session.volumeLocked = ![gate isEnabled:SRFeatureAppVolume];
-    BOOL customLocked = ![gate isEnabled:SRFeatureCustomEqualizer] && !SREqualizerGainsArePreset(session.equalizerGains);
+    BOOL customLocked = ![gate isEnabled:SRFeatureCustomEqualizer] && !SREqualizerGainsArePreset(session.equalizerGains)
+        && !source.gateGrace;
     session.equalizerOverride = customLocked ? SRFlatEqualizerGains() : nil;
-    [session applyControlsWithNativeVolume:[self usesNativeVolume:source]];
-    if (session.volumeLocked && ![self usesNativeVolume:source]) session.router.volume = session.outputVolume;
+    [session applyControlsWithNativeVolume:[self nativeVolumeApplied:source]];
+}
+
+/// The tier just dropped: every source that plays right now keeps what it has until it falls quiet.
+- (void)startGateGraceAnnounce:(BOOL)announce {
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (SREngineSource *source in self.sources.allValues) {
+        if (source.gateGrace || ![self isPlaying:source]) continue;
+        source.gateGrace = YES;
+        NSString *name = source.session.process.name ?: @"";
+        if (name.length > 0 && ![names containsObject:name]) [names addObject:name];
+    }
+    if (names.count == 0) return;
+    SRLogEvent(@"license", @"tier dropped: %lu playing sources keep their setup until quiet", (unsigned long)names.count);
+    if (announce || self.preview) [self postNotice:SRTextF(@"notice.grace", [names componentsJoinedByString:@", "])];
+}
+
+/// A source in grace that has been quiet for `quiet` seconds (or is gone) takes the Free rules now.
+- (void)endGateGracesQuietFor:(NSTimeInterval)quiet {
+    NSTimeInterval now = NSDate.timeIntervalSinceReferenceDate;
+    BOOL ended = NO;
+    for (SREngineSource *source in self.sources.allValues) {
+        if (!source.gateGrace) continue;
+        BOOL sounding = source.lastAudibleAt > 0 && now - source.lastAudibleAt < MAX(quiet, 2.0);
+        if (sounding && quiet > 0) continue;
+        if (quiet <= 0 && [self isPlaying:source]) continue;
+        source.gateGrace = NO;
+        ended = YES;
+        SRLogEvent(@"license", @"%@ fell quiet: Free rules apply now", SRJournalName(source));
+    }
+    // A tab in grace that closed (or an app that quit) leaves no source behind: stop what it kept.
+    if (!ended && self.tabsBridge != nil && ![SRFeatureGate.shared isEnabled:SRFeatureTabs]) {
+        BOOL graceTab = NO;
+        for (SREngineSource *source in self.sources.allValues) graceTab = graceTab || source.gateGrace;
+        ended = !graceTab;
+    }
+    if (ended) [self applyFeatureGates:YES];
 }
 
 - (void)applyFeatureGates:(BOOL)announce {
+    SRTier tier = SRFeatureGate.shared.tier;
+    if (self.gatesApplied && tier < self.appliedTier) [self startGateGraceAnnounce:announce];
+    if (tier >= SRTierPro) for (SREngineSource *source in self.sources.allValues) source.gateGrace = NO;
+    self.appliedTier = tier;
+    self.gatesApplied = YES;
     for (SREngineSource *source in self.sources.allValues) [self gateSource:source];
     [self refreshInheritedLevels];
     if (!self.preview && self.outputFollowsPlayback && ![SRFeatureGate.shared isEnabled:SRFeatureOutputFollows]) {
@@ -2368,7 +2477,16 @@ static pid_t SRProcessObjectPID(AudioObjectID objectID) {
         if (ua != ub) return ua > ub ? NSOrderedAscending : NSOrderedDescending;
         return [a compare:b];
     }];
-    NSArray<NSString *> *parked = [byUse subarrayWithRange:NSMakeRange(SRFreeRouteLimit, byUse.count - SRFreeRouteLimit)];
+    NSMutableSet<NSString *> *graceSlots = [NSMutableSet set];
+    for (SREngineSource *source in self.sources.allValues) {
+        NSString *slot = [self slotKeyForSource:source];
+        if (slot != nil && source.gateGrace) [graceSlots addObject:slot];
+    }
+    NSMutableArray<NSString *> *parked = [NSMutableArray array];
+    for (NSString *slot in [byUse subarrayWithRange:NSMakeRange(SRFreeRouteLimit, byUse.count - SRFreeRouteLimit)]) {
+        if (![graceSlots containsObject:slot]) [parked addObject:slot];   // a playing app is never moved mid-track
+    }
+    if (parked.count == 0) return;
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (NSString *slot in parked) [names addObject:[self nameForSlot:slot]];
     for (SREngineSource *source in self.sources.allValues) {
@@ -2381,25 +2499,11 @@ static pid_t SRProcessObjectPID(AudioObjectID objectID) {
     if (announce || self.preview) [self postNotice:SRTextF(@"notice.parked", [names componentsJoinedByString:@", "])];
 }
 
-/// Free: a route whose output went away falls back to the macOS output and stays there; the saved
-/// choice comes back at the next launch or when picked again. Returns YES when it did that.
-- (BOOL)dropLostRouteIfNoRestore:(SREngineSource *)source {
-    NSString *uid = source.session.desiredDeviceUID;
-    if (uid.length == 0 || [SRFeatureGate.shared isEnabled:SRFeatureBluetoothRestore]) return NO;
-    NSString *lost = [self nameForDeviceUID:uid];
-    NSString *name = source.session.process.name ?: @"";
-    source.session.desiredDeviceUID = @"";
-    [source.session.routeRecovery cancel];
-    source.handledOutputLoss = NO;
-    SRLogEvent(@"route", @"%@ lost %@: plays on the macOS output (no auto-return in this tier)", name, lost);
-    [self postMessage:SRTextF(SRFeatureGate.shared.hasProModule ? @"msg.lostNoRestorePro" : @"msg.lostNoRestore", lost, name)];
-    return YES;
-}
-
 /// Every 30 s: which features above the key's tier actually carried sound. Only these days count
 /// against the trial (docs/LICENSING.md).
 - (void)proUsageTick:(NSTimer *)timer {
     (void)timer;
+    [self endGateGracesQuietFor:60.0];
     SRFeatureGate *gate = SRFeatureGate.shared;
     NSMutableSet<NSString *> *playingSlots = [NSMutableSet set];
     for (SREngineSource *source in self.sources.allValues) {
@@ -2592,8 +2696,16 @@ static pid_t SRProcessObjectPID(AudioObjectID objectID) {
     [self didWake:nil];
 }
 
+- (void)previewSetAudible:(BOOL)audible forSource:(NSString *)sourceID {
+    if (!self.preview) return;
+    [self sourceFor:sourceID].lastAudibleAt = audible ? NSDate.timeIntervalSinceReferenceDate : 0;
+}
+
+- (void)previewEndQuietGraces {
+    if (self.preview) [self endGateGracesQuietFor:0];
+}
+
 - (void)reconcilePreview:(SREngineSource *)source {
-    if ([self destinationForSource:source] == nil) [self dropLostRouteIfNoRestore:source];
     BOOL needs = self.accessGranted && [self needsRouter:source];
     SRDevice *destination = [self destinationForSource:source];
     NSString *uid = source.session.desiredDeviceUID;

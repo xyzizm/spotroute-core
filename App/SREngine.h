@@ -194,6 +194,9 @@ FOUNDATION_EXPORT BOOL SREqualizerGainsEqual(NSArray<NSNumber *> *left, NSArray<
 - (void)previewSetDevice:(NSString *)uid present:(BOOL)present;
 - (void)previewSetApp:(NSString *)bundleIdentifier name:(NSString *)name running:(BOOL)running;
 - (void)previewSleepAndWake;
+/// Preview: mark a source as carrying sound now (or silent), and end the grace of the quiet ones now.
+- (void)previewSetAudible:(BOOL)audible forSource:(NSString *)sourceID;
+- (void)previewEndQuietGraces;
 /// Preview: replace the preview browser's tab list (extension message format), or drop the browser.
 - (void)previewSetTabs:(NSArray<NSDictionary *> *)tabs;
 - (void)previewBrowserGone;

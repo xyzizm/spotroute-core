@@ -7,8 +7,8 @@ extra features:
 | In total | Thank-you |
 |---|---|
 | any amount | our thanks |
-| $3 or more | **Supporter**: per-app volume, volume keys that follow the playing device |
-| $18 or more | **Pro**: Supporter + Bluetooth auto-restore, your own EQ curve per app, browser tabs, unlimited apps |
+| $3 or more | **Supporter**: volume keys that follow the playing device |
+| $18 or more | **Pro**: Supporter + playback resumes when headphones return, your own EQ curve per app, browser tabs, unlimited apps |
 
 How to donate: open **Support SpotRoute…** (Help menu, the menu bar item or the ≡ menu), press
 **DONATE**, pick a network and a coin (USDT or USDC; on Base only USDC), send the exact amount shown, then press

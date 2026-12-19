@@ -13,9 +13,9 @@ typedef NS_ENUM(NSInteger, SRTier) {
 
 /// Features above Free. The core asks the gate before it uses one; the closed module answers.
 typedef NS_ENUM(NSInteger, SRFeature) {
-    SRFeatureAppVolume = 0,        ///< Supporter: a volume per app (and the volume a route plays at on its device).
+    SRFeatureAppVolume = 0,        ///< Free (every build): a volume per app. Kept as a feature so old keys and lists still read.
     SRFeatureOutputFollows,        ///< Supporter: macOS output follows the playing device (volume keys act on it).
-    SRFeatureBluetoothRestore,     ///< Pro: a route returns by itself when its output comes back.
+    SRFeatureBluetoothRestore,     ///< Pro: playback resumes by itself when a lost output comes back (the route returns in every tier).
     SRFeatureCustomEqualizer,      ///< Pro: a custom EQ curve per app (presets are free).
     SRFeatureTabs,                 ///< Pro: single browser tabs as routes.
     SRFeatureUnlimitedApps,        ///< Pro: more than SRFreeRouteLimit apps on their own output.
